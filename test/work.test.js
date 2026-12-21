@@ -1,0 +1,160 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+
+import {
+  addBusinessDays,
+  debriefWrites,
+  handover,
+  mergeTicketPaste,
+  missingFromPaste,
+  parseTicketList,
+  staleness,
+  numberDate,
+  takeCharge,
+  workQueue,
+} from '../public/core/work.js';
+import { localDate } from '../public/core/dates.js';
+
+const TZ = 'Europe/Paris';
+const NOW = new Date('2026-12-11T10:00:00Z'); // un vendredi
+const D = 24 * 3_600_000;
+const ago = (ms) => new Date(NOW.getTime() - ms).toISOString();
+
+const ticket = (id, fields = {}) => ({
+  id,
+  bac_id: 'b',
+  number: `100${id.charCodeAt(0)}`,
+  label: null,
+  waiting_on: 'moi',
+  status: 'open',
+  next_action: null,
+  next_touch_at: null,
+  last_touch_at: null,
+  created_at: ago(D / 2),
+  ...fields,
+});
+
+test('lit une liste simple, un numéro par ligne, sans doublon', () => {
+  const parsed = parseTicketList('48213 tunnel lyon\n(#48214) Changement SIM\n48213\n48215 48216\n\nrien ici');
+  assert.deepEqual(parsed, [
+    { number: '48213', label: 'tunnel lyon' },
+    { number: '48214', label: 'Changement SIM' },
+    { number: '48215', label: null },
+    { number: '48216', label: null },
+  ]);
+});
+
+test('lit la copie de l’outil : numéro, titre, type et dates, sans le reste', () => {
+  const text = '[#26121100099] Fax qui ne part plus ‏(‎3)\nSociété : ACME\nType de demande : Incident\nCréé : 2 hours ago\nMis à jour : 10 minutes ago';
+  const [t] = parseTicketList(text, NOW);
+  assert.equal(t.number, '26121100099');
+  assert.equal(t.label, 'Fax qui ne part plus · Incident');
+  assert.equal(t.opened_at, ago(2 * 3_600_000));
+  assert.equal(t.tool_updated_at, ago(11 * 60_000));
+});
+
+test('une liste recollée ne recrée pas un ticket connu et met à part les absents', () => {
+  const existing = [ticket('a', { number: '1001' }), ticket('b', { number: '1002' })];
+  const parsed = [{ number: '1001', label: 'Renommé' }, { number: '1003', label: null }];
+  const { fresh, updated } = mergeTicketPaste(existing, 'b', parsed);
+  assert.deepEqual(fresh.map((p) => p.number), ['1003']);
+  assert.equal(updated[0].label, 'Renommé');
+  assert.deepEqual(missingFromPaste(existing, 'b', parsed, NOW).map((t) => t.number), ['1002']);
+  assert.deepEqual(missingFromPaste(existing, 'b', [], NOW), []);
+});
+
+test('48 h ouvrées : du vendredi au mardi', () => {
+  assert.equal(addBusinessDays('2026-12-11T10:00:00Z', 2, TZ), '2026-12-15T10:00:00.000Z');
+});
+
+test('un ticket jamais touché passe avant un ticket récemment mis à jour', () => {
+  // Déjà pris en charge : seule la règle « qui traînent » joue ici.
+  const never = ticket('n', { opened_at: ago(17 * D), tool_updated_at: ago(1.2 * D), taken_at: ago(16 * D) });
+  const touched = ticket('t', { opened_at: ago(60 * D), last_touch_at: ago(3 * D), next_touch_at: ago(D), taken_at: ago(50 * D) });
+  assert.equal(staleness(never, NOW).neverTouched, true);
+  const groups = workQueue([touched, never], NOW, '2026-12-11', TZ, '05:00');
+  assert.deepEqual(groups.find((g) => g.key === 'traine').tickets.map((t) => t.id), ['n', 't']);
+});
+
+test('la file range chaque ticket à sa place', () => {
+  const tickets = [
+    ticket('u', { urgent: true }),
+    ticket('r', { last_touch_at: ago(D), next_touch_at: ago(3_600_000) }),
+    ticket('c', { last_touch_at: ago(D), next_touch_at: ago(-3_600_000), waiting_on: 'cloture' }),
+    ticket('m', { last_touch_at: ago(D), next_touch_at: ago(-D), tool_updated_at: ago(3_600_000) }),
+    ticket('x', { missing_since: ago(3_600_000), next_touch_at: ago(-D), last_touch_at: ago(D) }),
+    ticket('s'),
+    ticket('l', { last_touch_at: ago(3_600_000), next_touch_at: ago(-3 * D) }),
+    ticket('f', { status: 'closed' }),
+  ];
+  const groups = Object.fromEntries(workQueue(tickets, NOW, '2026-12-11', TZ, '05:00').map((g) => [g.key, g.tickets.map((t) => t.id)]));
+  assert.deepEqual(groups.urgent, ['u']);
+  assert.deepEqual(groups.retard, ['r']);
+  assert.deepEqual(groups.cloturer, ['c']);
+  assert.deepEqual(groups.mouvement, ['m']);
+  assert.deepEqual(groups.absent, ['x']);
+  assert.deepEqual(groups.trier, ['s']);
+  assert.deepEqual(groups.ensuite, ['l']);
+});
+
+test('le débrief met la fiche à jour et garde la trace', () => {
+  const t = ticket('a');
+  const { ticket: after, log } = debriefWrites(
+    t,
+    { done: 'Appelé le client', remaining: 'Attendre ses logs', waiting: 'client', touch: '48h' },
+    { now: NOW, timeZone: TZ, sessionId: 's1', minutes: 12.4, logId: 'l1' },
+  );
+  assert.equal(after.waiting_on, 'client');
+  assert.equal(after.next_action, 'Attendre ses logs');
+  assert.equal(after.next_touch_at, '2026-12-15T10:00:00.000Z');
+  assert.equal(log.minutes, 12);
+  const closed = debriefWrites(t, { done: 'Fini', remaining: '', waiting: 'closed', touch: 'soon' }, { now: NOW, timeZone: TZ, sessionId: null, minutes: 0, logId: 'l2' });
+  assert.equal(closed.ticket.status, 'closed');
+  assert.equal(closed.ticket.next_touch_at, null);
+});
+
+test('la passation liste les tickets ouverts avec leur dernière action', () => {
+  const t = ticket('a', { number: '555', label: 'Box HS', next_action: 'Relancer' });
+  const text = handover([t], [{ id: 'l', ticket_id: 'a', at: NOW.toISOString(), done: 'Diagnostic', waiting_on: 'moi', minutes: 5 }], TZ);
+  assert.match(text, /#555 — Box HS/);
+  assert.match(text, /Dernière action \(11\/12 11h00\) : Diagnostic/);
+  assert.match(text, /Reste à faire : Relancer/);
+});
+
+test('la prise en charge : 5 jours ouvrés, en tête de file à 2 jours, réglée par le premier débrief', () => {
+  // Ouvert le lundi 7 décembre à 10 h : échéance le lundi 14 décembre.
+  const t = { ...ticket('p'), opened_at: '2026-12-07T09:00:00Z', next_touch_at: '2026-12-20T09:00:00Z', last_touch_at: '2026-12-10T09:00:00Z' };
+  const c = takeCharge(t, '2026-12-11', TZ);
+  assert.equal(c.due.slice(0, 10), '2026-12-14');
+  assert.equal(c.daysLeft, 1);
+  const groups = workQueue([t], NOW, '2026-12-11', TZ, '05:00');
+  assert.equal(groups.find((g) => g.key === 'priseEnCharge').tickets.length, 1);
+  assert.equal(takeCharge(t, '2026-12-15', TZ).daysLeft, -1);
+
+  const ctx = { now: NOW, timeZone: TZ, sessionId: null, minutes: 5, logId: 'l1' };
+  const real = debriefWrites(t, { done: 'Route ajoutée', remaining: '', waiting: 'client', touch: '48h' }, ctx).ticket;
+  assert.equal(real.taken_at, NOW.toISOString());
+  assert.equal(takeCharge(real, '2026-12-11', TZ), null);
+});
+
+test('la date d’ouverture se lit dans le numéro quand la liste ne la donne pas', () => {
+  assert.equal(numberDate('26121000412', TZ).slice(0, 10), '2026-12-09'); // minuit à Paris, la veille en UTC
+  assert.equal(numberDate('48213', TZ), null);
+  assert.equal(numberDate('26133100412', TZ), null);
+  const t = ticket('q', { number: '26120700107', created_at: NOW.toISOString() });
+  assert.equal(localDate(takeCharge(t, '2026-12-11', TZ).due, TZ), '2026-12-14');
+});
+
+test('un bac repris : chaque ticket attend un oui / non avant de compter dans le délai', () => {
+  const late = ticket('a', { number: '26120100001', charge_unknown: true });
+  const soon = ticket('b', { number: '26121000002', charge_unknown: true });
+  assert.equal(takeCharge(late, '2026-12-11', TZ), null);
+  const groups = workQueue([soon, late], NOW, '2026-12-11', TZ, '05:00');
+  assert.deepEqual(groups.find((g) => g.key === 'verifier').tickets.map((t) => t.id), ['a', 'b']);
+  assert.equal(groups.find((g) => g.key === 'priseEnCharge').tickets.length, 0);
+  // « Non, pas encore » : le délai reprend, et il est déjà dépassé pour le plus ancien.
+  const no = { ...late, charge_unknown: false };
+  assert.ok(takeCharge(no, '2026-12-11', TZ).daysLeft < 0);
+  const ctx = { now: NOW, timeZone: TZ, sessionId: null, minutes: 5, logId: 'l2' };
+  assert.equal(debriefWrites(late, { done: 'x', remaining: '', waiting: 'client', touch: '48h' }, ctx).ticket.charge_unknown, false);
+});

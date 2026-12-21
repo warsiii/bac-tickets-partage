@@ -1,0 +1,4 @@
+node_modules/
+_ancienne-version-serveur/
+bac-tickets-donnees.json
+bac-tickets-*.json

@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="fr">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Bac de tickets</title>
+    <meta name="description" content="Quel ticket prendre maintenant, un à la fois." />
+    <meta name="theme-color" content="#14212b" />
+    <link rel="icon" href="icon.svg" type="image/svg+xml" />
+    <link rel="stylesheet" href="style.css" />
+    <script type="module" src="app.js"></script>
+  </head>
+  <body>
+    <a class="skip" href="#main">Aller à la file</a>
+    <div id="app" aria-live="off"><p class="boot">Chargement du bac…</p></div>
+    <div id="toast" role="status" aria-live="polite"></div>
+    <dialog id="drawer" aria-labelledby="drawer-title"></dialog>
+    <dialog id="modal" aria-labelledby="modal-title"></dialog>
+  </body>
+</html>
