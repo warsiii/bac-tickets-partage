@@ -2214,10 +2214,16 @@ function setCurrent(t, { open = true } = {}) {
   if (open) openTicket(t);
 }
 
-/** Le ticket suivant dans la liste, et l'ouvre. Sans suivant, on reste. */
-function goNext(t) {
+/** Le prochain ticket pas encore vu : plus bas dans la liste, sinon le premier sauté plus haut. */
+function nextToSee(t) {
   const list = passTickets();
-  const next = list[list.findIndex((x) => x.id === t.id) + 1];
+  const i = list.findIndex((x) => x.id === t.id);
+  return [...list.slice(i + 1), ...list.slice(0, Math.max(0, i))].find((x) => x.charge_unknown) ?? null;
+}
+
+/** Ouvre le prochain ticket pas encore vu. S'il n'y en a plus, on reste. */
+function goNext(t) {
+  const next = nextToSee(t);
   if (next) setCurrent(next);
   else {
     savePanel();
@@ -2263,11 +2269,11 @@ function submitQuick(t, input) {
   // Le suivant se cherche avant : un ticket clôturé sort de la liste.
   const list = passTickets();
   const i = list.findIndex((x) => x.id === t.id);
-  const next = list[i + 1];
+  const next = nextToSee(t);
   delete ui.drafts[t.id];
   applyDebrief(ticketById(t.id), input, { quiet: true });
   if (next) return setCurrent(next);
-  if (input.waiting === 'closed') ui.pass.current = list[i - 1]?.id ?? null;
+  if (input.waiting === 'closed') ui.pass.current = (list[i + 1] ?? list[i - 1])?.id ?? null;
   savePanel();
   render();
 }
@@ -2313,7 +2319,7 @@ function passView() {
   const urgent = list.filter((t) => t.urgent).length;
   const done = seen === list.length;
   const current = list.find((t) => t.id === ui.pass?.current) ?? null;
-  const last = current && list[list.length - 1].id === current.id;
+  const last = current && !nextToSee(current);
   const quick = current && ui.drafts[current.id];
   return h(
     'div',
