@@ -1,5 +1,5 @@
 // La page du bac : une file dans l'ordre où prendre les tickets, une séance à la fois, un débrief à chaque passage.
-import { formatDayShort, formatDuration, formatHour, localDate, localTime, logicalDate, zonedToIso, addDays } from './core/dates.js';
+import { formatDayShort, formatDuration, formatHour, isoWeekday, localDate, localTime, logicalDate, zonedToIso, addDays } from './core/dates.js';
 import {
   ACTIVITY_LABELS,
   NOTES_MAX,
@@ -1389,10 +1389,80 @@ function focusCard(t, session, now) {
   );
 }
 
+const MONTH = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const FULL_DAY = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+const HOURS = ['09:00', '11:00', '14:00', '16:00'];
+
+/** Le jour et l'heure de passage, dans la page : deux semaines à la fois, et l'heure par quarts d'heure. La valeur est dans data-at. */
+function whenPicker(value, onChange) {
+  let [day, time] = value.split('T');
+  const box = h('div', { class: 'when-pick', role: 'group', 'aria-label': 'Jour et heure de passage', hidden: true });
+  const monday = (d) => addDays(d, 1 - isoWeekday(d));
+  const minutes = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const toTime = (n) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+  const nowDay = () => localDate(new Date(), tz());
+  // Le premier quart d'heure à venir aujourd'hui ; les autres jours, toute la journée est libre.
+  const floor = () => (day === nowDay() ? Math.min(1425, Math.ceil((minutes(localTime(new Date(), tz())) + 1) / 15) * 15) : 0);
+  let from = monday(day);
+  if (from > monday(nowDay()) && addDays(from, -7) === monday(nowDay())) from = monday(nowDay());
+
+  function pick(nextDay, nextMinutes, key) {
+    day = nextDay;
+    time = toTime(Math.min(1425, Math.max(floor(), nextMinutes)));
+    draw(key);
+    onChange();
+  }
+  function move(days, key) {
+    from = addDays(from, days);
+    draw(key);
+  }
+  function draw(key) {
+    box.dataset.at = `${day}T${time}`;
+    const first = nowDay();
+    const least = floor();
+    const at = minutes(time);
+    const step = (label, delta, name) => h('button', { type: 'button', class: 'wp-round', 'data-key': name, 'aria-label': name, disabled: delta < 0 ? at <= least : at >= 1425, onclick: () => pick(day, at + delta, name) }, label);
+    box.replaceChildren(
+      h('div', { class: 'wp-head' },
+        h('button', { type: 'button', class: 'wp-round', 'data-key': 'prev', 'aria-label': 'Semaines précédentes', disabled: from <= monday(first), onclick: () => move(-14, 'prev') }, '‹'),
+        h('strong', null, MONTH.format(new Date(`${addDays(from, 6)}T12:00:00Z`))),
+        h('button', { type: 'button', class: 'wp-round', 'data-key': 'next', 'aria-label': 'Semaines suivantes', onclick: () => move(14, 'next') }, '›'),
+      ),
+      h('div', { class: 'wp-days' },
+        ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((d) => h('span', { 'aria-hidden': 'true' }, d)),
+        Array.from({ length: 14 }, (_, i) => addDays(from, i)).map((d) =>
+          h('button', {
+            type: 'button',
+            class: `wp-day${d === day ? ' on' : ''}${d === first ? ' today' : ''}${isoWeekday(d) > 5 ? ' off' : ''}`,
+            'data-key': d,
+            'aria-label': FULL_DAY.format(new Date(`${d}T12:00:00Z`)),
+            'aria-pressed': String(d === day),
+            disabled: d < first,
+            onclick: () => pick(d, at, d),
+          }, String(Number(d.slice(8)))),
+        ),
+      ),
+      h('div', { class: 'wp-time' }, step('−', -15, 'Un quart d’heure plus tôt'), h('strong', { 'aria-live': 'polite' }, formatHour(time)), step('+', 15, 'Un quart d’heure plus tard'),
+        HOURS.map((t) => h('button', { type: 'button', class: `wp-hour${t === time ? ' on' : ''}`, 'data-key': t, 'aria-pressed': String(t === time), disabled: minutes(t) < least, onclick: () => pick(day, minutes(t), t) }, formatHour(t))),
+      ),
+    );
+    if (key) box.querySelector(`[data-key="${key}"]:not(:disabled)`)?.focus({ preventScroll: true });
+  }
+  draw();
+  return box;
+}
+
+/** Une saisie est en cours : on ne redessine pas l'écran sous les doigts. */
+function typing() {
+  const a = document.activeElement;
+  return !!a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || !!a.closest('.when-pick'));
+}
+
 /** draft / onDraft : la saisie en cours, rendue à chaque frappe pour survivre à un nouveau dessin. */
 function debriefForm(t, { onCancel, title, draft = {}, onDraft, onSubmit, submitLabel = 'Valider' } = {}) {
   const name = `w-${t.id}`;
   const when = `t-${t.id}`;
+  const picker = whenPicker(draft.at || `${addDays(today(), 1)}T09:00`, () => onDraft?.(read()));
   const form = h(
     'form',
     { class: 'debrief', onsubmit: (e) => { e.preventDefault(); submit(); }, oninput: () => onDraft?.(read()) },
@@ -1414,7 +1484,7 @@ function debriefForm(t, { onCancel, title, draft = {}, onDraft, onSubmit, submit
       h('div', { class: 'chips' }, [...Object.entries(TOUCH_LABELS), ['other', 'Autre…']].map(([k, v]) =>
         h('label', { class: 'choice' }, h('input', { type: 'radio', name: when, value: k, checked: k === (draft.touch ?? 'tomorrow'), onchange: sync }), h('span', null, v)),
       )),
-      h('input', { type: 'datetime-local', name: 'at', class: 'at', 'aria-label': 'Jour et heure de passage', hidden: true }),
+      picker,
     ),
     h('div', { class: 'form-actions' }, h('button', { class: 'btn btn-signal', type: 'submit' }, submitLabel), onCancel ? h('button', { class: 'btn btn-quiet', type: 'button', onclick: onCancel }, 'Annuler') : null),
   );
@@ -1422,9 +1492,9 @@ function debriefForm(t, { onCancel, title, draft = {}, onDraft, onSubmit, submit
     const closed = form.querySelector(`input[name="${name}"]:checked`)?.value === 'closed';
     form.querySelector('.when').hidden = closed;
     const other = form.querySelector(`input[name="${when}"]:checked`)?.value === 'other';
-    const at = form.querySelector('.at');
-    at.hidden = !other;
-    if (other && !at.value) at.value = `${addDays(today(), 1)}T09:00`;
+    const opening = other && picker.hidden;
+    picker.hidden = !other;
+    if (opening && picker.isConnected) picker.scrollIntoView({ block: 'nearest' });
   }
   function read() {
     return {
@@ -1432,7 +1502,7 @@ function debriefForm(t, { onCancel, title, draft = {}, onDraft, onSubmit, submit
       remaining: form.elements.remaining.value,
       waiting: form.querySelector(`input[name="${name}"]:checked`)?.value ?? 'moi',
       touch: form.querySelector(`input[name="${when}"]:checked`)?.value ?? 'tomorrow',
-      at: form.querySelector('.at').value,
+      at: picker.dataset.at,
     };
   }
   function submit() {
@@ -1447,7 +1517,6 @@ function debriefForm(t, { onCancel, title, draft = {}, onDraft, onSubmit, submit
     if (onSubmit) onSubmit(input);
     else applyDebrief(t, input);
   }
-  if (draft.at) form.querySelector('.at').value = draft.at;
   sync();
   return form;
 }
@@ -1690,8 +1759,7 @@ function tick() {
 setInterval(tick, 1000);
 // Toutes les minutes, la file se recalcule (un ticket passe « en retard »), sauf pendant une saisie.
 setInterval(() => {
-  const a = document.activeElement;
-  if (!data || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || document.querySelector('dialog[open]')) return;
+  if (!data || typing() || document.querySelector('dialog[open]')) return;
   render();
 }, 60_000);
 
@@ -1706,8 +1774,7 @@ addEventListener('storage', (e) => {
   if (e.key !== STORE || !data || !e.newValue) return;
   data = parseData(e.newValue);
   writeFile(e.newValue);
-  const a = document.activeElement;
-  if (!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) && !document.querySelector('dialog[open]')) render();
+  if (!typing() && !document.querySelector('dialog[open]')) render();
 });
 
 if (EXT) {

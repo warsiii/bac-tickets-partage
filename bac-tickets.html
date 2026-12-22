@@ -214,7 +214,7 @@ h1, h2, h3 { font-family: var(--font-display); margin: 0; line-height: 1.2; }
 .card { background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-m); padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
 .card h2 { font-size: 16px; display: flex; align-items: baseline; gap: 6px; }
 .card .hint { margin: 0; }
-textarea, input[type='text'], input[type='password'], input[type='datetime-local'] {
+textarea, input[type='text'], input[type='password'] {
   width: 100%; border: 1px solid var(--line); border-radius: var(--radius-s); background: #fff; padding: 8px 10px; resize: vertical;
 }
 textarea:focus, input:focus { border-color: var(--muted); }
@@ -248,12 +248,32 @@ textarea:focus, input:focus { border-color: var(--muted); }
 .debrief label > span, .debrief legend { display: block; font-size: 13px; font-weight: 600; margin-bottom: 4px; }
 .debrief fieldset { border: 0; padding: 0; margin: 0; }
 .chips { display: flex; flex-wrap: wrap; gap: 6px; }
-.choice input { position: absolute; opacity: 0; pointer-events: none; }
+/* La case invisible reste sous son bouton : sinon le clic fait défiler tout le panneau, qui devient blanc. */
+.choice { position: relative; }
+.choice input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; opacity: 0; pointer-events: none; }
 .choice span { display: inline-block; padding: 5px 12px; border: 1px solid var(--line); border-radius: 999px; background: #fff; cursor: pointer; font-size: 13.5px; }
 .choice input:checked + span { background: var(--ink); border-color: var(--ink); color: #fff; font-weight: 600; }
 .choice input:focus-visible + span { outline: 3px solid var(--move); outline-offset: 2px; }
 .choice-closed input:checked + span { background: var(--ok); border-color: var(--ok); }
-.at { max-width: 260px; margin-top: 8px; }
+/* Quand repasser, « Autre… » : le calendrier maison */
+.when-pick { box-sizing: border-box; max-width: 320px; margin-top: 8px; padding: 8px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 16px; scroll-margin-bottom: 72px; }
+.when-pick button { all: unset; box-sizing: border-box; cursor: pointer; text-align: center; border-radius: 999px; font-variant-numeric: tabular-nums; }
+.when-pick button:hover:not(:disabled, .on) { background: #e3e9ec; }
+.when-pick button:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
+.when-pick button:disabled { cursor: default; opacity: 0.35; }
+.when-pick button.on { background: var(--ink); color: #fff; font-weight: 700; }
+.wp-head, .wp-time { display: flex; align-items: center; justify-content: space-between; }
+.wp-head strong { font-size: 13.5px; }
+.wp-head strong::first-letter { text-transform: uppercase; }
+.when-pick .wp-round { flex-shrink: 0; width: 28px; height: 28px; line-height: 26px; font-size: 18px; border: 1px solid var(--line); }
+.wp-days { display: grid; grid-template-columns: repeat(7, 1fr); justify-items: center; row-gap: 2px; margin: 4px 0 6px; }
+.wp-days span { font-size: 11px; color: var(--muted); }
+.when-pick .wp-day { width: 30px; height: 30px; line-height: 30px; font-size: 13px; }
+.when-pick .wp-day.off:not(.on) { color: var(--muted); }
+.when-pick .wp-day.today:not(.on) { box-shadow: inset 0 0 0 2px var(--signal); }
+.wp-time { gap: 4px; padding-top: 8px; border-top: 1px solid var(--line); }
+.wp-time strong { width: 46px; text-align: center; font-size: 14.5px; font-variant-numeric: tabular-nums; }
+.when-pick .wp-hour { flex: 1; padding: 5px 0; font-size: 12.5px; border: 1px solid var(--line); }
 .form-actions { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; }
 
 /* --- La fiche --- */
@@ -335,7 +355,7 @@ body.compact { --brick: #b4432f; --urgent: var(--brick); --late: var(--brick); -
 .p-tabs button:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; }
 .p-badge { display: inline-block; min-width: 18px; margin-left: 5px; padding: 1px 5px; border-radius: 999px; background: var(--ink); color: #fff; font-size: 11px; line-height: 16px; }
 
-.p-scroll { flex: 1; min-height: 0; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
+.p-scroll { position: relative; flex: 1; min-height: 0; overflow-y: auto; padding: 10px; display: flex; flex-direction: column; gap: 10px; }
 /* Rien ne se tasse dans la colonne : elle défile. Sans ça, une longue liste était coupée au lieu de défiler. */
 .p-scroll > * { flex-shrink: 0; }
 .p-pad { padding: 8px 4px; }
@@ -398,7 +418,7 @@ body.compact { --brick: #b4432f; --urgent: var(--brick); --late: var(--brick); -
 .p-debrief .p-kicker { color: var(--ink); }
 .p-debrief .debrief { margin-top: 0; }
 .p-debrief .debrief label > span, .p-debrief legend { font-size: 12.5px; }
-.p-debrief textarea, .p-debrief input[type='datetime-local'] { width: 100%; box-sizing: border-box; font-size: 13.5px; }
+.p-debrief textarea { width: 100%; box-sizing: border-box; font-size: 13.5px; }
 .p-debrief .chips { gap: 5px; }
 .p-debrief .choice span { padding: 5px 9px; font-size: 12.5px; }
 .p-debrief .form-actions { display: grid; grid-template-columns: 2fr 1fr; gap: 6px; }
@@ -2588,10 +2608,80 @@ function focusCard(t, session, now) {
   );
 }
 
+const MONTH = new Intl.DateTimeFormat('fr-FR', { month: 'long', year: 'numeric', timeZone: 'UTC' });
+const FULL_DAY = new Intl.DateTimeFormat('fr-FR', { weekday: 'long', day: 'numeric', month: 'long', timeZone: 'UTC' });
+const HOURS = ['09:00', '11:00', '14:00', '16:00'];
+
+/** Le jour et l'heure de passage, dans la page : deux semaines à la fois, et l'heure par quarts d'heure. La valeur est dans data-at. */
+function whenPicker(value, onChange) {
+  let [day, time] = value.split('T');
+  const box = h('div', { class: 'when-pick', role: 'group', 'aria-label': 'Jour et heure de passage', hidden: true });
+  const monday = (d) => addDays(d, 1 - isoWeekday(d));
+  const minutes = (t) => Number(t.slice(0, 2)) * 60 + Number(t.slice(3, 5));
+  const toTime = (n) => `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`;
+  const nowDay = () => localDate(new Date(), tz());
+  // Le premier quart d'heure à venir aujourd'hui ; les autres jours, toute la journée est libre.
+  const floor = () => (day === nowDay() ? Math.min(1425, Math.ceil((minutes(localTime(new Date(), tz())) + 1) / 15) * 15) : 0);
+  let from = monday(day);
+  if (from > monday(nowDay()) && addDays(from, -7) === monday(nowDay())) from = monday(nowDay());
+
+  function pick(nextDay, nextMinutes, key) {
+    day = nextDay;
+    time = toTime(Math.min(1425, Math.max(floor(), nextMinutes)));
+    draw(key);
+    onChange();
+  }
+  function move(days, key) {
+    from = addDays(from, days);
+    draw(key);
+  }
+  function draw(key) {
+    box.dataset.at = `${day}T${time}`;
+    const first = nowDay();
+    const least = floor();
+    const at = minutes(time);
+    const step = (label, delta, name) => h('button', { type: 'button', class: 'wp-round', 'data-key': name, 'aria-label': name, disabled: delta < 0 ? at <= least : at >= 1425, onclick: () => pick(day, at + delta, name) }, label);
+    box.replaceChildren(
+      h('div', { class: 'wp-head' },
+        h('button', { type: 'button', class: 'wp-round', 'data-key': 'prev', 'aria-label': 'Semaines précédentes', disabled: from <= monday(first), onclick: () => move(-14, 'prev') }, '‹'),
+        h('strong', null, MONTH.format(new Date(`${addDays(from, 6)}T12:00:00Z`))),
+        h('button', { type: 'button', class: 'wp-round', 'data-key': 'next', 'aria-label': 'Semaines suivantes', onclick: () => move(14, 'next') }, '›'),
+      ),
+      h('div', { class: 'wp-days' },
+        ['L', 'M', 'M', 'J', 'V', 'S', 'D'].map((d) => h('span', { 'aria-hidden': 'true' }, d)),
+        Array.from({ length: 14 }, (_, i) => addDays(from, i)).map((d) =>
+          h('button', {
+            type: 'button',
+            class: `wp-day${d === day ? ' on' : ''}${d === first ? ' today' : ''}${isoWeekday(d) > 5 ? ' off' : ''}`,
+            'data-key': d,
+            'aria-label': FULL_DAY.format(new Date(`${d}T12:00:00Z`)),
+            'aria-pressed': String(d === day),
+            disabled: d < first,
+            onclick: () => pick(d, at, d),
+          }, String(Number(d.slice(8)))),
+        ),
+      ),
+      h('div', { class: 'wp-time' }, step('−', -15, 'Un quart d’heure plus tôt'), h('strong', { 'aria-live': 'polite' }, formatHour(time)), step('+', 15, 'Un quart d’heure plus tard'),
+        HOURS.map((t) => h('button', { type: 'button', class: `wp-hour${t === time ? ' on' : ''}`, 'data-key': t, 'aria-pressed': String(t === time), disabled: minutes(t) < least, onclick: () => pick(day, minutes(t), t) }, formatHour(t))),
+      ),
+    );
+    if (key) box.querySelector(`[data-key="${key}"]:not(:disabled)`)?.focus({ preventScroll: true });
+  }
+  draw();
+  return box;
+}
+
+/** Une saisie est en cours : on ne redessine pas l'écran sous les doigts. */
+function typing() {
+  const a = document.activeElement;
+  return !!a && (/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) || !!a.closest('.when-pick'));
+}
+
 /** draft / onDraft : la saisie en cours, rendue à chaque frappe pour survivre à un nouveau dessin. */
 function debriefForm(t, { onCancel, title, draft = {}, onDraft, onSubmit, submitLabel = 'Valider' } = {}) {
   const name = `w-${t.id}`;
   const when = `t-${t.id}`;
+  const picker = whenPicker(draft.at || `${addDays(today(), 1)}T09:00`, () => onDraft?.(read()));
   const form = h(
     'form',
     { class: 'debrief', onsubmit: (e) => { e.preventDefault(); submit(); }, oninput: () => onDraft?.(read()) },
@@ -2613,7 +2703,7 @@ function debriefForm(t, { onCancel, title, draft = {}, onDraft, onSubmit, submit
       h('div', { class: 'chips' }, [...Object.entries(TOUCH_LABELS), ['other', 'Autre…']].map(([k, v]) =>
         h('label', { class: 'choice' }, h('input', { type: 'radio', name: when, value: k, checked: k === (draft.touch ?? 'tomorrow'), onchange: sync }), h('span', null, v)),
       )),
-      h('input', { type: 'datetime-local', name: 'at', class: 'at', 'aria-label': 'Jour et heure de passage', hidden: true }),
+      picker,
     ),
     h('div', { class: 'form-actions' }, h('button', { class: 'btn btn-signal', type: 'submit' }, submitLabel), onCancel ? h('button', { class: 'btn btn-quiet', type: 'button', onclick: onCancel }, 'Annuler') : null),
   );
@@ -2621,9 +2711,9 @@ function debriefForm(t, { onCancel, title, draft = {}, onDraft, onSubmit, submit
     const closed = form.querySelector(`input[name="${name}"]:checked`)?.value === 'closed';
     form.querySelector('.when').hidden = closed;
     const other = form.querySelector(`input[name="${when}"]:checked`)?.value === 'other';
-    const at = form.querySelector('.at');
-    at.hidden = !other;
-    if (other && !at.value) at.value = `${addDays(today(), 1)}T09:00`;
+    const opening = other && picker.hidden;
+    picker.hidden = !other;
+    if (opening && picker.isConnected) picker.scrollIntoView({ block: 'nearest' });
   }
   function read() {
     return {
@@ -2631,7 +2721,7 @@ function debriefForm(t, { onCancel, title, draft = {}, onDraft, onSubmit, submit
       remaining: form.elements.remaining.value,
       waiting: form.querySelector(`input[name="${name}"]:checked`)?.value ?? 'moi',
       touch: form.querySelector(`input[name="${when}"]:checked`)?.value ?? 'tomorrow',
-      at: form.querySelector('.at').value,
+      at: picker.dataset.at,
     };
   }
   function submit() {
@@ -2646,7 +2736,6 @@ function debriefForm(t, { onCancel, title, draft = {}, onDraft, onSubmit, submit
     if (onSubmit) onSubmit(input);
     else applyDebrief(t, input);
   }
-  if (draft.at) form.querySelector('.at').value = draft.at;
   sync();
   return form;
 }
@@ -2889,8 +2978,7 @@ function tick() {
 setInterval(tick, 1000);
 // Toutes les minutes, la file se recalcule (un ticket passe « en retard »), sauf pendant une saisie.
 setInterval(() => {
-  const a = document.activeElement;
-  if (!data || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) || document.querySelector('dialog[open]')) return;
+  if (!data || typing() || document.querySelector('dialog[open]')) return;
   render();
 }, 60_000);
 
@@ -2905,8 +2993,7 @@ addEventListener('storage', (e) => {
   if (e.key !== STORE || !data || !e.newValue) return;
   data = parseData(e.newValue);
   writeFile(e.newValue);
-  const a = document.activeElement;
-  if (!(a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)) && !document.querySelector('dialog[open]')) render();
+  if (!typing() && !document.querySelector('dialog[open]')) render();
 });
 
 if (EXT) {
