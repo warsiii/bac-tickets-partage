@@ -36,7 +36,7 @@ Le dossier `extension/` affiche le bac dans un **panneau flottant** de taille fi
 **Récupérer le bac et le passer en revue (onglet Bac) :**
 
 - Rien ne se lance tout seul. Va sur la page de ton bac (filtrée pour tout afficher), puis clique « Récupérer mon bac ». Ceux qui n'y sont plus sont signalés. Le panneau te prévient si tu n'es pas sur la page enregistrée, ou si pile 25 tickets sont lus (« Mes tickets » s'arrête à 25).
-- Le **passage du bac** commence : tous les tickets ouverts, du plus ancien au plus récent. Clique un ticket : il s'ouvre dans l'onglet. Rien n'a été fait dessus, même par le collègue : « Aucune action » (il part dans « À prendre en charge »). Sinon : « Suivant ». Le ticket suivant s'ouvre tout seul. « Urgent » au besoin. À la fin, la file est triée.
+- Le **passage du bac** commence : tous les tickets ouverts, du plus ancien au plus récent. Clique un ticket : il s'ouvre dans l'onglet. Rien n'a été fait dessus, même par le collègue : « Aucune action » (il part dans « À prendre en charge »). Tu fais quelque chose dessus en 2 minutes : « Action rapide » ouvre le débrief sous le ticket. Sinon : « Suivant ». Le ticket suivant s'ouvre tout seul. « Urgent » au besoin. À la fin, la file est triée.
 - Pour ouvrir les tickets d'un clic, une seule fois : ouvre un ticket dans l'onglet, puis « Apprendre de cette page » (ou colle l'adresse de ton raccourci « tt » avec %s à la place du numéro). L'adresse reste dans l'extension.
 - « Cette page est la page de mon bac » la retient ; « Aller à la page de mon bac » y retourne.
 - La récupération lit ce qui est affiché. Une catégorie repliée ou une page suivante n'est pas lue.

@@ -83,7 +83,7 @@ function toast(text) {
 // --- Les données ---
 
 let data = null;
-const ui = { drawer: null, debrief: null, planned: 30, otherOpen: false, tab: null, view: 'now', pass: null };
+const ui = { drawer: null, debrief: null, planned: 30, otherOpen: false, tab: null, view: 'now', pass: null, drafts: {} };
 
 const tz = () => data.settings.timeZone;
 const cutoff = () => data.settings.cutoff;
@@ -429,7 +429,7 @@ function undoFinishDay() {
 }
 
 /** Le débrief, avec ou sans séance : la fiche est mise à jour, l'historique garde la trace. */
-function applyDebrief(ticket, input) {
+function applyDebrief(ticket, input, { quiet } = {}) {
   const now = new Date();
   const session = openSession(data.activities, data.logs);
   const mine = session && session.ticketId === ticket.id ? session : null;
@@ -440,7 +440,7 @@ function applyDebrief(ticket, input) {
   if (mine && current?.session_id === mine.sessionId) changes.activities = switchActivity(data.activities, null, now, uid);
   ui.debrief = null;
   closeDrawer();
-  commit(changes, { message: input.waiting === 'closed' ? `${ticket.number} clôturé` : `${ticket.number} débriefé` });
+  commit(changes, { message: input.waiting === 'closed' ? `${ticket.number} clôturé` : `${ticket.number} débriefé`, quiet });
 }
 
 function setAside() {
@@ -500,6 +500,7 @@ function createBac() {
 function deleteBac() {
   data = emptyData();
   ui.pass = null;
+  ui.drafts = {};
   ui.confirmDelete = false;
   ui.drawer = null;
   ui.debrief = null;
@@ -927,7 +928,7 @@ async function openTicket(t) {
 const PANEL_KEY = 'bac-tickets-panel';
 
 function savePanel() {
-  localStorage.setItem(PANEL_KEY, JSON.stringify({ view: ui.view, pass: ui.pass }));
+  localStorage.setItem(PANEL_KEY, JSON.stringify({ view: ui.view, pass: ui.pass, drafts: ui.drafts }));
 }
 
 function restorePanel() {
@@ -935,6 +936,7 @@ function restorePanel() {
     const saved = JSON.parse(localStorage.getItem(PANEL_KEY) ?? 'null');
     if (saved?.view) ui.view = saved.view;
     if (saved?.pass) ui.pass = saved.pass;
+    if (saved?.drafts) ui.drafts = saved.drafts;
   } catch {}
 }
 
@@ -1023,6 +1025,34 @@ function toggleNoAction(t) {
   goNext(t);
 }
 
+/** « Action rapide » : le débrief classique, déplié sous le ticket. Le brouillon survit au rechargement de la page. */
+function openQuick(t) {
+  ui.drafts[t.id] = {};
+  ui.showCurrent = true;
+  savePanel();
+  render();
+  document.querySelector('.p-quick textarea')?.focus({ preventScroll: true });
+}
+
+function closeQuick(t) {
+  delete ui.drafts[t.id];
+  savePanel();
+  render();
+}
+
+function submitQuick(t, input) {
+  // Le suivant se cherche avant : un ticket clôturé sort de la liste.
+  const list = passTickets();
+  const i = list.findIndex((x) => x.id === t.id);
+  const next = list[i + 1];
+  delete ui.drafts[t.id];
+  applyDebrief(ticketById(t.id), input, { quiet: true });
+  if (next) return setCurrent(next);
+  if (input.waiting === 'closed') ui.pass.current = list[i - 1]?.id ?? null;
+  savePanel();
+  render();
+}
+
 function toggleUrgent(t) {
   const fresh = ticketById(t.id);
   // Le panneau se redessine tout de suite : « Urgent » répond au premier clic.
@@ -1065,6 +1095,7 @@ function passView() {
   const done = seen === list.length;
   const current = list.find((t) => t.id === ui.pass?.current) ?? null;
   const last = current && list[list.length - 1].id === current.id;
+  const quick = current && ui.drafts[current.id];
   return h(
     'div',
     { class: 'p-scroll p-pass' },
@@ -1073,7 +1104,7 @@ function passView() {
       { class: 'p-pass-head' },
       h('div', null, h('strong', null, 'Passage du bac'), h('span', null, ` · ${seen} / ${list.length}`)),
       h('div', { class: 'p-pass-nav' },
-        !done && current ? h('button', { class: 'p-btn p-primary p-btn-small', onclick: () => passNext(current) }, last ? 'Terminer' : 'Suivant') : null,
+        !done && current && !quick ? h('button', { class: 'p-btn p-primary p-btn-small', onclick: () => passNext(current) }, last ? 'Terminer' : 'Suivant') : null,
         h('button', { class: `p-btn ${done ? 'p-primary' : 'p-plain'} p-btn-small`, onclick: endPass }, done ? 'Voir ma file' : 'Arrêter'),
       ),
     ),
@@ -1081,15 +1112,16 @@ function passView() {
     ticketUrl() ? null : ticketUrlSetting({ folded: true }),
     done
       ? h('p', { class: 'p-pass-done' }, `C’est fait : ${none} sans aucune action, ${urgent} urgent${urgent > 1 ? 's' : ''}. La file est triée.`)
-      : h('p', { class: 'p-muted p-pass-help' }, 'Ouvre chaque ticket. Rien n’a été fait dessus, même par le collègue : « Aucune action ». Sinon : « Suivant ».'),
+      : h('p', { class: 'p-muted p-pass-help' }, 'Ouvre chaque ticket. Rien n’a été fait dessus, même par le collègue : « Aucune action ». Tu fais quelque chose dessus : « Action rapide ». Sinon : « Suivant ».'),
     h(
       'ul',
       { class: 'p-pass-list' },
       list.map((t) => {
         const noAction = !t.charge_unknown && !t.taken_at;
+        const isCurrent = current?.id === t.id;
         return h(
           'li',
-          { class: `p-pass-row${ui.pass?.current === t.id ? ' current' : ''}${t.urgent ? ' is-urgent' : ''}${t.charge_unknown ? '' : ' is-seen'}` },
+          { class: `p-pass-row${isCurrent ? ' current' : ''}${t.urgent ? ' is-urgent' : ''}${t.charge_unknown ? '' : ' is-seen'}` },
           h('button', { class: 'p-pass-open', onclick: () => setCurrent(t), title: 'Ouvrir ce ticket dans l’onglet' },
             h('span', { class: 'p-line-num' }, t.number),
             h('span', { class: 'p-line-label' }, t.label ?? 'Sans intitulé'),
@@ -1097,9 +1129,18 @@ function passView() {
           h(
             'div',
             { class: 'p-pass-actions' },
-            h('button', { class: `p-tag p-noaction${noAction ? ' on' : ''}`, 'aria-pressed': String(noAction), onclick: () => toggleNoAction(t) }, 'Aucune action'),
+            isCurrent && quick ? null : h('button', { class: `p-tag p-noaction${noAction ? ' on' : ''}`, 'aria-pressed': String(noAction), onclick: () => toggleNoAction(t) }, 'Aucune action'),
             h('button', { class: `p-tag p-urgent${t.urgent ? ' on' : ''}`, 'aria-pressed': String(!!t.urgent), onclick: () => toggleUrgent(t) }, 'Urgent'),
           ),
+          !isCurrent ? null : quick
+            ? h('div', { class: 'p-quick p-debrief' }, debriefForm(t, {
+              draft: quick,
+              onDraft: (draft) => { ui.drafts[t.id] = draft; savePanel(); },
+              onSubmit: (input) => submitQuick(t, input),
+              submitLabel: last ? 'Valider' : 'Valider et suivant',
+              onCancel: () => closeQuick(t),
+            }))
+            : h('button', { class: 'p-btn p-soft p-btn-small p-quick-open', onclick: () => openQuick(t) }, 'Action rapide'),
         );
       }),
     ),
@@ -1348,21 +1389,22 @@ function focusCard(t, session, now) {
   );
 }
 
-function debriefForm(t, { onCancel, title } = {}) {
+/** draft / onDraft : la saisie en cours, rendue à chaque frappe pour survivre à un nouveau dessin. */
+function debriefForm(t, { onCancel, title, draft = {}, onDraft, onSubmit, submitLabel = 'Valider' } = {}) {
   const name = `w-${t.id}`;
   const when = `t-${t.id}`;
   const form = h(
     'form',
-    { class: 'debrief', onsubmit: (e) => { e.preventDefault(); submit(); } },
+    { class: 'debrief', onsubmit: (e) => { e.preventDefault(); submit(); }, oninput: () => onDraft?.(read()) },
     title ? h('h3', null, title) : null,
-    h('label', null, h('span', null, 'Ce que j’ai fait'), h('textarea', { name: 'done', rows: 2, maxlength: 300 })),
-    h('label', null, h('span', null, 'Ce qu’il reste à faire'), h('textarea', { name: 'remaining', rows: 2, maxlength: 300 }, t.next_action ?? '')),
+    h('label', null, h('span', null, 'Ce que j’ai fait'), h('textarea', { name: 'done', rows: 2, maxlength: 300 }, draft.done ?? '')),
+    h('label', null, h('span', null, 'Ce qu’il reste à faire'), h('textarea', { name: 'remaining', rows: 2, maxlength: 300 }, draft.remaining ?? t.next_action ?? '')),
     h(
       'fieldset',
       null,
       h('legend', null, 'Qui doit agir ?'),
       h('div', { class: 'chips' }, [...Object.entries(WAITING_LABELS), ['closed', 'Clôturé']].map(([k, v]) =>
-        h('label', { class: `choice${k === 'closed' ? ' choice-closed' : ''}` }, h('input', { type: 'radio', name, value: k, checked: k === (t.waiting_on ?? 'moi'), onchange: sync }), h('span', null, v)),
+        h('label', { class: `choice${k === 'closed' ? ' choice-closed' : ''}` }, h('input', { type: 'radio', name, value: k, checked: k === (draft.waiting ?? t.waiting_on ?? 'moi'), onchange: sync }), h('span', null, v)),
       )),
     ),
     h(
@@ -1370,11 +1412,11 @@ function debriefForm(t, { onCancel, title } = {}) {
       { class: 'when' },
       h('legend', null, 'Quand repasser ? Jamais au-delà de 48 h ouvrées.'),
       h('div', { class: 'chips' }, [...Object.entries(TOUCH_LABELS), ['other', 'Autre…']].map(([k, v]) =>
-        h('label', { class: 'choice' }, h('input', { type: 'radio', name: when, value: k, checked: k === 'tomorrow', onchange: sync }), h('span', null, v)),
+        h('label', { class: 'choice' }, h('input', { type: 'radio', name: when, value: k, checked: k === (draft.touch ?? 'tomorrow'), onchange: sync }), h('span', null, v)),
       )),
       h('input', { type: 'datetime-local', name: 'at', class: 'at', 'aria-label': 'Jour et heure de passage', hidden: true }),
     ),
-    h('div', { class: 'form-actions' }, h('button', { class: 'btn btn-signal', type: 'submit' }, 'Valider'), onCancel ? h('button', { class: 'btn btn-quiet', type: 'button', onclick: onCancel }, 'Annuler') : null),
+    h('div', { class: 'form-actions' }, h('button', { class: 'btn btn-signal', type: 'submit' }, submitLabel), onCancel ? h('button', { class: 'btn btn-quiet', type: 'button', onclick: onCancel }, 'Annuler') : null),
   );
   function sync() {
     const closed = form.querySelector(`input[name="${name}"]:checked`)?.value === 'closed';
@@ -1384,18 +1426,29 @@ function debriefForm(t, { onCancel, title } = {}) {
     at.hidden = !other;
     if (other && !at.value) at.value = `${addDays(today(), 1)}T09:00`;
   }
-  function submit() {
-    const waiting = form.querySelector(`input[name="${name}"]:checked`)?.value ?? 'moi';
-    const touch = form.querySelector(`input[name="${when}"]:checked`)?.value ?? 'tomorrow';
-    const at = form.querySelector('.at').value;
-    applyDebrief(t, {
+  function read() {
+    return {
       done: form.elements.done.value,
       remaining: form.elements.remaining.value,
+      waiting: form.querySelector(`input[name="${name}"]:checked`)?.value ?? 'moi',
+      touch: form.querySelector(`input[name="${when}"]:checked`)?.value ?? 'tomorrow',
+      at: form.querySelector('.at').value,
+    };
+  }
+  function submit() {
+    const { done, remaining, waiting, touch, at } = read();
+    const input = {
+      done,
+      remaining,
       waiting,
       touch: touch === 'other' ? 'tomorrow' : touch,
       touchAt: touch === 'other' && at ? zonedToIso(at.slice(0, 10), at.slice(11, 16), tz()) : null,
-    });
+    };
+    if (onSubmit) onSubmit(input);
+    else applyDebrief(t, input);
   }
+  if (draft.at) form.querySelector('.at').value = draft.at;
+  sync();
   return form;
 }
 

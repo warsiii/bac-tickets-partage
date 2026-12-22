@@ -475,7 +475,7 @@ body.compact { --brick: #b4432f; --urgent: var(--brick); --late: var(--brick); -
 .p-btn-small { padding: 5px 12px; font-size: 12.5px; }
 .p-pass-help, .p-pass-done { margin: 0; font-size: 12.5px; }
 .p-pass-done { font-weight: 650; color: var(--ink); }
-.p-pass-list { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+.p-pass-list { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 1px solid var(--line); border-radius: 10px; overflow: clip; }
 .p-pass-row { display: flex; align-items: center; gap: 6px; padding: 6px 8px 6px 4px; border-left: 3px solid transparent; }
 .p-pass-row + .p-pass-row { border-top: 1px solid var(--line); }
 .p-pass-row.current { background: #fdf3d4; border-left-color: var(--signal); }
@@ -512,3 +512,9 @@ body.compact { --brick: #b4432f; --urgent: var(--brick); --late: var(--brick); -
 .p-noaction { all: unset; cursor: pointer; text-align: center; padding: 4px 8px; border-radius: 999px; border: 1px solid var(--line); font-size: 11px; font-weight: 700; color: var(--muted); }
 .p-noaction.on { background: var(--ink); border-color: var(--ink); color: #fff; }
 .p-noaction:focus-visible { outline: 2px solid var(--ink); }
+
+/* Passage : « Action rapide », le débrief déplié sous le ticket en cours */
+.p-pass-row.current { flex-wrap: wrap; }
+.p-quick, .p-quick-open { flex: 1 0 100%; box-sizing: border-box; }
+.p-quick { min-width: 0; padding: 6px 4px 0; }
+.p-quick .form-actions { position: sticky; bottom: -10px; margin: 0 -4px; padding: 8px 4px 10px; background: #fdf3d4; }
