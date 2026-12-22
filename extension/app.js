@@ -429,18 +429,18 @@ function undoFinishDay() {
 }
 
 /** Le débrief, avec ou sans séance : la fiche est mise à jour, l'historique garde la trace. */
-function applyDebrief(ticket, input, { quiet } = {}) {
+function applyDebrief(ticket, input, { quiet, over, message } = {}) {
   const now = new Date();
   const session = openSession(data.activities, data.logs);
   const mine = session && session.ticketId === ticket.id ? session : null;
   const minutes = mine ? sessionMinutes(data.activities, mine.sessionId, now) : 0;
   const { ticket: t, log } = debriefWrites(ticket, input, { now, timeZone: tz(), sessionId: mine?.sessionId ?? null, minutes, logId: uid() });
-  const changes = { tickets: [t], logs: [log], activities: [] };
+  const changes = { tickets: [{ ...t, ...over }], logs: [log], activities: [] };
   const current = currentActivity(data.activities);
   if (mine && current?.session_id === mine.sessionId) changes.activities = switchActivity(data.activities, null, now, uid);
   ui.debrief = null;
   closeDrawer();
-  commit(changes, { message: input.waiting === 'closed' ? `${ticket.number} clôturé` : `${ticket.number} débriefé`, quiet });
+  commit(changes, { message: message ?? (input.waiting === 'closed' ? `${ticket.number} clôturé` : `${ticket.number} débriefé`), quiet });
 }
 
 function setAside() {
@@ -709,6 +709,10 @@ function nowView(groups, now) {
   if (toSort > 0 && !(st && st.status === 'open')) {
     parts.push(h('button', { class: 'p-strip', onclick: startPass }, h('span', null, `${toSort} ticket${toSort > 1 ? 's' : ''} à passer en revue`), h('strong', null, 'Passage')));
   }
+  const gone = goneTickets().length;
+  if (gone > 0 && !(st && st.status === 'open')) {
+    parts.push(h('button', { class: 'p-strip', onclick: startPass }, h('span', null, `${gone} ticket${gone > 1 ? 's' : ''} plus dans ton bac`), h('strong', null, 'Dire pourquoi')));
+  }
   if (st && st.status === 'open') parts.push(focusPanel(st, session, now));
   else if (!bacTickets().some((t) => t.status === 'open')) {
     parts.push(
@@ -948,7 +952,7 @@ function ticketInTab() {
   const prefix = template.slice(0, template.indexOf('%s'));
   if (!url.startsWith(prefix)) return null;
   const rest = decodeURIComponent(url.slice(prefix.length));
-  return bacTickets().find((t) => t.status === 'open' && rest.startsWith(t.number)) ?? null;
+  return bacTickets().find((t) => t.status === 'open' && !t.missing_since && rest.startsWith(t.number)) ?? null;
 }
 
 /** Le passage suit la page : un ticket ouvert dans l'outil, même sans le panneau, devient le ticket en cours. */
@@ -968,11 +972,15 @@ function followPassToTab() {
 function passTickets() {
   const opened = (t) => t.opened_at ?? numberDate(t.number, tz()) ?? t.created_at;
   return bacTickets()
-    .filter((t) => t.status === 'open')
+    .filter((t) => t.status === 'open' && !t.missing_since)
     .sort((a, b) => opened(a).localeCompare(opened(b)) || a.number.localeCompare(b.number));
 }
 
+/** Les tickets absents du dernier scan : avant le passage, tu dis pourquoi chacun est parti. */
+const goneTickets = () => bacTickets().filter((t) => t.status === 'open' && t.missing_since).sort((a, b) => a.number.localeCompare(b.number));
+
 function startPass() {
+  ui.goneUndo = null;
   const list = passTickets();
   ui.pass = { current: (list.find((t) => t.charge_unknown) ?? list[0])?.id ?? null };
   ui.view = 'now';
@@ -981,6 +989,7 @@ function startPass() {
 }
 
 function endPass() {
+  ui.goneUndo = null;
   ui.pass = null;
   ui.view = 'now';
   savePanel();
@@ -1093,7 +1102,71 @@ function pinCurrent(scroller) {
   for (const ev of ['wheel', 'touchstart', 'pointerdown', 'keydown']) scroller.addEventListener(ev, stop, { once: true, passive: true });
 }
 
+/** Pourquoi le ticket n'est plus dans le bac. left_at : s'il revient dans un scan, il se rouvre tout seul. */
+function answerGone(t, why) {
+  const before = { ...ticketById(t.id) };
+  const known = new Set(data.logs.map((l) => l.id));
+  if (goneTickets().length === 1) ui.showCurrent = true;
+  if (why === 'mine') {
+    ui.goneUndo = { before, logId: null, text: `${t.number} : encore à toi` };
+    commit({ tickets: [{ ...before, missing_since: null }] });
+    return;
+  }
+  const closed = why === 'closed';
+  const text = `${t.number} : ${closed ? 'clôturé' : 'passation / escalade'}`;
+  ui.goneUndo = { before, logId: null, text };
+  const over = { missing_since: null, left_at: new Date().toISOString(), ...(closed ? {} : { status: 'handed', next_touch_at: null }) };
+  applyDebrief(before, { done: closed ? 'Clôturé' : 'Passation / escalade', remaining: closed ? '' : before.next_action ?? '', waiting: closed ? 'closed' : 'collegue', touch: 'tomorrow' }, { quiet: true, over, message: '' });
+  ui.goneUndo.logId = data.logs.find((l) => !known.has(l.id))?.id ?? null;
+  render();
+}
+
+function undoGone() {
+  const { before, logId } = ui.goneUndo;
+  ui.goneUndo = null;
+  data.logs = data.logs.filter((l) => l.id !== logId);
+  commit({ tickets: [{ left_at: null, ...before }] }, { message: `${before.number} : réponse annulée` });
+}
+
+const goneUndoLine = () => ui.goneUndo
+  ? h('p', { class: 'p-gone-undo' }, h('span', null, ui.goneUndo.text), h('button', { class: 'p-link', onclick: undoGone }, 'Annuler'))
+  : null;
+
+function goneView(gone) {
+  const n = gone.length;
+  return h(
+    'div',
+    { class: 'p-scroll p-pass' },
+    h(
+      'header',
+      { class: 'p-pass-head' },
+      h('div', null, h('strong', null, 'Plus dans ton bac'), h('span', null, ` · ${n} à préciser`)),
+      h('button', { class: 'p-btn p-plain p-btn-small', onclick: () => { ui.pass.later = true; ui.goneUndo = null; ui.showCurrent = true; savePanel(); render(); } }, 'Plus tard'),
+    ),
+    h('p', { class: 'p-muted p-pass-help' }, `${n > 1 ? 'Ces tickets ont disparu' : 'Ce ticket a disparu'} de ton bac. Dis pourquoi, puis le passage commence.`),
+    ticketUrl() ? null : ticketUrlSetting({ folded: true }),
+    goneUndoLine(),
+    h('ul', { class: 'p-pass-list' }, gone.map((t) => {
+      const last = logsOf(t.id).find((l) => l.done && l.done !== SET_ASIDE);
+      return h('li', { class: 'p-pass-row p-gone-row' },
+        h('button', { class: 'p-pass-open', onclick: () => openTicket(t), title: 'Ouvrir ce ticket dans l’onglet' },
+          h('span', { class: 'p-line-num' }, t.number),
+          h('span', { class: 'p-line-label' }, t.label ?? 'Sans intitulé'),
+          last ? h('span', { class: 'p-line-label' }, `Dernière fois : ${last.done}`) : null,
+        ),
+        h('div', { class: 'p-gone-actions', role: 'group', 'aria-label': `Pourquoi ${t.number} n’est plus dans ton bac` },
+          h('button', { class: 'p-btn p-soft p-btn-small', onclick: () => answerGone(t, 'closed') }, 'Clôturé'),
+          h('button', { class: 'p-btn p-soft p-btn-small', onclick: () => answerGone(t, 'handed') }, 'Passation / escalade'),
+          h('button', { class: 'p-link', onclick: () => answerGone(t, 'mine') }, 'Encore à moi'),
+        ),
+      );
+    })),
+  );
+}
+
 function passView() {
+  const gone = goneTickets();
+  if (gone.length && !ui.pass.later) return goneView(gone);
   const list = passTickets();
   const seen = list.filter((t) => !t.charge_unknown).length;
   const none = list.filter((t) => !t.charge_unknown && !t.taken_at).length;
@@ -1115,6 +1188,7 @@ function passView() {
       ),
     ),
     h('div', { class: 'p-progress', role: 'progressbar', 'aria-label': 'Tickets vus', 'aria-valuemin': 0, 'aria-valuemax': list.length, 'aria-valuenow': seen }, h('span', { style: `width:${list.length ? (seen / list.length) * 100 : 0}%` })),
+    goneUndoLine(),
     ticketUrl() ? null : ticketUrlSetting({ folded: true }),
     done
       ? h('p', { class: 'p-pass-done' }, `C’est fait : ${none} sans aucune action, ${urgent} urgent${urgent > 1 ? 's' : ''}. La file est triée.`)
@@ -1690,7 +1764,7 @@ function renderDrawer() {
     quick.push(h('button', { class: 'btn btn-quiet', onclick: () => applyDebrief(t, { done: 'Clôturé', remaining: '', waiting: 'closed', touch: 'tomorrow' }) }, 'Clôturer'));
     quick.push(h('button', { class: 'btn btn-ghost', onclick: () => { commit({ tickets: [{ ...t, status: 'handed', missing_since: null }] }, { message: `${t.number} retiré du bac` }); closeDrawer(); } }, 'Retirer du bac'));
   } else {
-    quick.push(h('button', { class: 'btn btn-quiet', onclick: () => commit({ tickets: [{ ...t, status: 'open', bac_id: currentBac()?.id ?? t.bac_id }] }, { message: 'Rouvert' }) }, 'Rouvrir'));
+    quick.push(h('button', { class: 'btn btn-quiet', onclick: () => commit({ tickets: [{ ...t, status: 'open', left_at: null, bac_id: currentBac()?.id ?? t.bac_id }] }, { message: 'Rouvert' }) }, 'Rouvrir'));
   }
   d.replaceChildren(
     h(

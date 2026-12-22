@@ -169,3 +169,14 @@ test('un ticket mis de côté garde son temps mais ne compte pas comme traité',
   const { log } = debriefWrites(ticket('a'), { done: 'Relancé', remaining: '', waiting: 'client', touch: 'tomorrow' }, { now: NOW, timeZone: TZ, sessionId: null, minutes: 3, logId: 'l2' });
   assert.deepEqual(pace([aside, log]), { date: '2026-12-11', handled: 1, closed: 0, minutes: 15 });
 });
+
+test('un ticket parti du bac avec une raison se rouvre s’il revient dans la liste', () => {
+  const [p] = parseTicketList('48213 tunnel', NOW);
+  const gone = ticket('a', { number: '48213', label: 'tunnel', status: 'handed', left_at: ago(D), last_touch_at: ago(D) });
+  const [t] = mergeTicketPaste([gone], 'b', [p]).updated;
+  assert.equal(t.status, 'open');
+  assert.equal(t.left_at, null);
+  assert.equal(t.charge_unknown, true);
+  // Clôturé sans avoir quitté la liste : il reste clôturé.
+  assert.equal(mergeTicketPaste([{ ...gone, status: 'closed', left_at: null }], 'b', [p]).updated.length, 0);
+});

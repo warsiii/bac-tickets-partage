@@ -7,7 +7,7 @@ import { addDays, isoWeekday, localDate, localTime, logicalDate, zonedToIso } fr
  * @typedef {{ id: string, bac_id: string, number: string, label: string|null, waiting_on: WaitingOn,
  *   status: 'open'|'closed'|'handed', next_action: string|null, next_touch_at: string|null,
  *   last_touch_at: string|null, created_at: string, opened_at?: string|null, tool_updated_at?: string|null,
- *   seen_at?: string|null, missing_since?: string|null, urgent?: boolean|number, notes?: string|null }} Ticket
+ *   seen_at?: string|null, missing_since?: string|null, left_at?: string|null, urgent?: boolean|number, notes?: string|null }} Ticket
  * @typedef {{ id: string, ticket_id: string, session_id: string|null, at: string, done: string|null,
  *   remaining: string|null, waiting_on: WaitingOn|'closed', next_touch_at: string|null, minutes: number }} Log
  */
@@ -181,12 +181,16 @@ export function mergeTicketPaste(existing, bacId, parsed) {
       p.tool_updated_at && (!t.tool_updated_at || p.tool_updated_at > t.tool_updated_at) ? p.tool_updated_at : null;
     const revived = !back && t.status !== 'open' && !!moved && movedSinceMine(t, moved);
     const found = !!t.missing_since;
-    if (back || renamed || opened || moved || found) {
+    // Parti du bac avec une raison (clôturé, passation), et de nouveau dans la liste : il est revenu.
+    const returned = !back && t.status !== 'open' && !!t.left_at;
+    if (back || renamed || opened || moved || found || returned) {
       updated.push({
         ...t,
         ...(found ? { missing_since: null } : {}),
         ...(renamed ? { label: p.label } : {}),
         ...(back ? { bac_id: bacId, status: 'open' } : {}),
+        ...(returned ? { status: 'open', charge_unknown: true } : {}),
+        ...(t.left_at ? { left_at: null } : {}),
         ...(revived ? { status: 'open', next_touch_at: t.next_touch_at ?? moved } : {}),
         ...(opened ? { opened_at: opened } : {}),
         ...(moved ? { tool_updated_at: moved } : {}),

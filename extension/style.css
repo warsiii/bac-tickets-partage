@@ -538,3 +538,10 @@ body.compact { --brick: #b4432f; --urgent: var(--brick); --late: var(--brick); -
 .p-quick, .p-quick-open { flex: 1 0 100%; box-sizing: border-box; }
 .p-quick { min-width: 0; padding: 6px 4px 0; }
 .p-quick .form-actions { position: sticky; bottom: -10px; margin: 0 -4px; padding: 8px 4px 10px; background: #fdf3d4; }
+
+/* Passage : pourquoi un ticket n'est plus dans le bac */
+.p-gone-row { flex-wrap: wrap; padding: 8px; }
+.p-gone-row .p-pass-open { flex: 1 0 100%; box-sizing: border-box; }
+.p-gone-actions { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0 4px; }
+.p-gone-actions .p-link { margin-left: auto; font-size: 12px; }
+.p-gone-undo { display: flex; justify-content: space-between; gap: 8px; margin: 0; font-size: 12.5px; }
