@@ -3,11 +3,13 @@ import { test } from 'node:test';
 
 import {
   addBusinessDays,
+  dailyPace,
   debriefWrites,
   handover,
   mergeTicketPaste,
   missingFromPaste,
   parseTicketList,
+  setAsideLog,
   staleness,
   numberDate,
   takeCharge,
@@ -157,4 +159,13 @@ test('un bac repris : chaque ticket attend un oui / non avant de compter dans le
   assert.ok(takeCharge(no, '2026-12-11', TZ).daysLeft < 0);
   const ctx = { now: NOW, timeZone: TZ, sessionId: null, minutes: 5, logId: 'l2' };
   assert.equal(debriefWrites(late, { done: 'x', remaining: '', waiting: 'client', touch: '48h' }, ctx).ticket.charge_unknown, false);
+});
+
+test('un ticket mis de côté garde son temps mais ne compte pas comme traité', () => {
+  const aside = setAsideLog(ticket('a'), { now: NOW, sessionId: 's', minutes: 12, logId: 'l1' });
+  const pace = (logs) => dailyPace(logs, '2026-12-11', TZ, '05:00', 1).at(-1);
+  assert.deepEqual(pace([aside]), { date: '2026-12-11', handled: 0, closed: 0, minutes: 12 });
+  // Débriefé le même jour, il compte bien une fois.
+  const { log } = debriefWrites(ticket('a'), { done: 'Relancé', remaining: '', waiting: 'client', touch: 'tomorrow' }, { now: NOW, timeZone: TZ, sessionId: null, minutes: 3, logId: 'l2' });
+  assert.deepEqual(pace([aside, log]), { date: '2026-12-11', handled: 1, closed: 0, minutes: 15 });
 });

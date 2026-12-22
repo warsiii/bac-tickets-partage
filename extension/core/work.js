@@ -453,7 +453,8 @@ export function dailyPace(logs, today, timeZone, cutoff, days = 10) {
   for (const log of logs) {
     const day = byDay.get(logicalDate(new Date(log.at), timeZone, cutoff));
     if (!day) continue;
-    day.handled.add(log.ticket_id);
+    // Mis de côté : le temps passé compte, mais rien n'a été fait sur le ticket.
+    if (log.done !== SET_ASIDE) day.handled.add(log.ticket_id);
     if (log.waiting_on === 'closed') day.closed.add(log.ticket_id);
     day.minutes += log.minutes;
   }
