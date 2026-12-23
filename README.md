@@ -22,7 +22,7 @@ Ensuite, ouvre toujours le bac avec `ouvrir-bac.cmd` : il récupère la dernièr
 
 ## L'extension Chrome (le bac posé sur l'outil)
 
-Le dossier `extension/` affiche le bac dans un **panneau flottant** de taille fixe (360 × 420) sur la page de l'outil : tu le déplaces par sa barre, tu le réduis en pastille (–). Il a sa propre vue : trois onglets (Maintenant, File, Bac) et le temps dans un dock en bas (Appel, Pause, Déjeuner, Autre, Fin de journée).
+Le dossier `extension/` affiche le bac dans un **panneau flottant** de taille fixe (360 × 420) sur la page de l'outil : tu le déplaces par sa barre, tu le réduis en pastille (–). Pendant que tu travailles sur un ticket, il se réduit à un petit bandeau (« Agrandir » le rouvre en entier). Il a sa propre vue : trois onglets (Maintenant, File, Bac) et le temps dans un dock en bas (Appel, Pause, Déjeuner, Autre, Fin de journée).
 
 **L'installer, une seule fois :**
 

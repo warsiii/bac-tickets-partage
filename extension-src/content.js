@@ -11,6 +11,9 @@
   const H = 420;
   const DEFAULT = { open: false, min: false, x: null, y: 80 };
   let state = { ...DEFAULT };
+  /** Un ticket en cours : le bac se réduit à un bandeau de cette hauteur. null : taille normale. */
+  const SMALL = 'overlaySmall';
+  let small = null;
 
   // Un panneau d'avant la mise à jour reste sur la page : le nouveau prend sa place.
   document.querySelectorAll('[data-bac-tickets]').forEach((old) => old.remove());
@@ -31,7 +34,7 @@
       .bar button { all: unset; cursor: pointer; width: 26px; height: 24px; border-radius: 6px; text-align: center;
         font: 600 16px/24px system-ui, sans-serif; color: #fff; }
       .bar button:hover, .bar button:focus-visible { background: rgba(255, 255, 255, 0.16); outline: none; }
-      iframe { flex: 1; width: 100%; border: 0; background: #f4f6f7; }
+      iframe { flex: 1; min-height: 0; width: 100%; border: 0; background: #f4f6f7; }
       .box.dragging iframe { pointer-events: none; }
       .bubble { all: unset; position: fixed; z-index: 2147483647; cursor: pointer; display: flex; align-items: center; gap: 7px; padding: 6px 13px 6px 7px; border-radius: 999px;
         background: #14212b; color: #fff; font: 600 13px/1 system-ui, sans-serif; box-shadow: 0 6px 18px rgba(20, 33, 43, 0.3); }
@@ -65,6 +68,7 @@
     note.textContent = 'Le bac a été mis à jour. Recharge la page (F5) pour le retrouver.';
     frame.replaceWith(note);
     state.min = false;
+    small = null;
     apply();
   }
   // Le panneau le voit tout seul, sans attendre un clic.
@@ -82,7 +86,8 @@
 
   function place() {
     const w = Math.min(W, innerWidth - 16);
-    const h = Math.min(H, innerHeight - 16);
+    // 2 : le trait du cadre, en haut et en bas.
+    const h = Math.min(small ? bar.offsetHeight + small + 2 : H, innerHeight - 16);
     const x = clamp(state.x ?? innerWidth - w - 16, innerWidth - w);
     const y = clamp(state.y, innerHeight - h);
     Object.assign(box.style, { left: `${x}px`, top: `${y}px`, width: `${w}px`, height: `${h}px` });
@@ -130,6 +135,16 @@
   bubble.addEventListener('click', () => { state.min = false; save(); apply(); });
   root.querySelector('.close').addEventListener('click', () => { state.open = false; save(); apply(); });
   addEventListener('resize', place);
+  // Seul le cadre du bac peut changer la hauteur, pas la page.
+  addEventListener('message', (e) => {
+    if (stale || e.source !== frame.contentWindow || !e.data || !('bacHeight' in e.data)) return;
+    const next = Number.isFinite(e.data.bacHeight) && e.data.bacHeight >= 40 ? Math.min(H, Math.round(e.data.bacHeight)) : null;
+    if (next === small) return;
+    small = next;
+    place();
+    // Retenu pour la page suivante : le bac s'y ouvre tout de suite à la bonne taille.
+    if (alive()) chrome.storage.local.set({ [SMALL]: small }).catch(goStale);
+  });
 
   // Un autre onglet ouvre, ferme ou déplace le bac : celui-ci suit.
   chrome.storage.onChanged.addListener((changes, area) => {
@@ -143,9 +158,10 @@
   });
 
   // L'état retenu (ouvert, place, taille) se lit d'abord ; un clic sur l'icône passe ensuite.
-  const ready = chrome.storage.local.get(KEY).then((saved) => {
+  const ready = chrome.storage.local.get([KEY, SMALL]).then((saved) => {
     const { w, h, ...kept } = saved[KEY] ?? {};
     state = { ...DEFAULT, ...kept };
+    small = saved[SMALL] ?? null;
     apply();
   });
 

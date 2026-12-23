@@ -545,3 +545,17 @@ body.compact { --brick: #b4432f; --urgent: var(--brick); --late: var(--brick); -
 .p-gone-actions { display: flex; align-items: center; gap: 6px; width: 100%; padding: 0 4px; }
 .p-gone-actions .p-link { margin-left: auto; font-size: 12px; }
 .p-gone-undo { display: flex; justify-content: space-between; gap: 8px; margin: 0; font-size: 12.5px; }
+
+/* Un ticket en cours : le panneau réduit à un bandeau */
+.p-mini-bar { padding: 10px; }
+.p-mini-num { font-size: 15px; font-weight: 700; font-variant-numeric: tabular-nums; user-select: all; }
+.p-mini-bar .p-clock { font-size: 15px; }
+.p-mini-of { font-size: 12px; color: #aab6bc; white-space: nowrap; }
+.p-mini-actions { display: grid; grid-template-columns: 3fr 1fr; gap: 5px; }
+.p-mini-go { padding: 8px 10px; font-size: 13.5px; background: var(--signal); color: var(--signal-ink); }
+.p-mini-go:focus-visible { outline-color: #fff; }
+.p-mini-bar .p-other { position: static; margin: 0; flex-direction: row; flex-wrap: wrap; box-shadow: none; }
+.p-mini-bar .p-other button { padding: 6px 9px; font-size: 13px; }
+.compact.mini #toast { top: 6px; bottom: auto; }
+.p-focus-top { display: flex; align-items: center; }
+.p-focus-top .p-kicker { margin: 0; }

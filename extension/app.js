@@ -80,7 +80,7 @@ function toast(text) {
 // --- Les données ---
 
 let data = null;
-const ui = { drawer: null, debrief: null, planned: 30, otherOpen: false, tab: null, view: 'now', pass: null, drafts: {} };
+const ui = { drawer: null, debrief: null, planned: 30, otherOpen: false, tab: null, view: 'now', pass: null, drafts: {}, big: null };
 
 const tz = () => data.settings.timeZone;
 const cutoff = () => data.settings.cutoff;
@@ -353,7 +353,8 @@ function startTicket(ticket, planned) {
   );
   ui.debrief = null;
   closeDrawer();
-  commit(changes, { message: `C’est parti sur ${ticket.number}, ${planned} min` });
+  // Le petit bandeau du panneau le montre déjà.
+  commit(changes, { message: COMPACT ? null : `C’est parti sur ${ticket.number}, ${planned} min` });
 }
 
 function resumeSession() {
@@ -625,6 +626,8 @@ function panelView(now) {
       dock(now),
     ];
   }
+  const mini = miniView(now);
+  if (mini) return [mini];
   const groups = workQueue(bacTickets(), now, today(now), tz(), cutoff());
   if (ui.pass) return [passView(), dock(now)];
   const open = groups.reduce((n, g) => n + (g.key === 'ensuite' ? 0 : g.tickets.length), 0);
@@ -643,6 +646,75 @@ function panelView(now) {
     ),
     h('div', { class: 'p-scroll', role: 'tabpanel' }, ui.view === 'file' ? fileView(groups, now) : ui.view === 'bac' ? bacView(groups) : nowView(groups, now)),
     dock(now),
+  ];
+}
+
+/** Un ticket en cours : le panneau se réduit à un bandeau. « Agrandir » vaut pour cette séance seulement. */
+function miniView(now) {
+  const session = openSession(data.activities, data.logs);
+  const t = session ? ticketById(session.ticketId) : null;
+  if (!t || t.status !== 'open' || ui.pass || ui.debrief === t.id || ui.big === session.sessionId || !openDay(data.activities)) return null;
+  const current = currentActivity(data.activities);
+  const paused = current && current.kind !== 'ticket';
+  const what = paused ? (current.kind === 'autre' && current.detail ? OTHER_LABELS[current.detail] : ACTIVITY_LABELS[current.kind]) : null;
+  return h(
+    'section',
+    { class: `p-dock p-mini-bar state-${current?.kind ?? 'mort'}`, 'aria-label': 'Ticket en cours' },
+    h(
+      'div',
+      { class: 'p-now' },
+      h('span', { class: 'p-dot', 'aria-hidden': 'true' }),
+      h('span', { class: 'p-mini-num', title: t.label ?? null }, t.number),
+      what ? h('span', { class: 'p-now-label' }, what) : null,
+      paused
+        ? h('span', { class: 'p-clock', 'data-since': current.started_at }, '0:00')
+        : h('span', { class: 'p-clock', 'data-session': session.sessionId }, clock(sessionMinutes(data.activities, session.sessionId, now) * 60)),
+      !paused && session.planned ? h('span', { class: 'p-mini-of' }, `/ ${session.planned} min`) : null,
+      h('button', { class: 'p-end', onclick: () => { ui.big = session.sessionId; ui.view = 'now'; savePanel(); render(); } }, 'Agrandir'),
+    ),
+    h(
+      'div',
+      { class: 'p-mini-actions' },
+      h('button', { class: 'p-btn p-mini-go', onclick: () => { ui.debrief = t.id; ui.view = 'now'; render(); document.querySelector('.debrief textarea')?.focus(); } }, 'Terminer et débriefer'),
+      h('button', { class: 'p-key', onclick: setAside }, 'De côté'),
+    ),
+    activityKeys(current, session),
+  );
+}
+
+/** Dit au cadre (content.js) la hauteur du bandeau ; null : taille normale. */
+let sizeWatch = null;
+function sendSize() {
+  if (window.parent === window) return;
+  const bar = document.querySelector('.p-mini-bar');
+  const send = () => window.parent.postMessage({ bacHeight: bar ? bar.offsetHeight : null }, '*');
+  sizeWatch?.disconnect();
+  sizeWatch = null;
+  if (bar) {
+    sizeWatch = new ResizeObserver(send);
+    sizeWatch.observe(bar);
+  }
+  send();
+}
+
+/** Une touche par activité, et le menu « Autre ». */
+function activityKeys(current, session) {
+  const key = (kind, text) =>
+    h('button', { class: `p-key${current?.kind === kind ? ' on' : ''}`, 'aria-pressed': String(current?.kind === kind), onclick: () => (current?.kind === kind ? stopActivity() : switchTo(kind)) }, text);
+  return [
+    ui.otherOpen
+      ? h('div', { class: 'p-other', role: 'menu' }, Object.entries(OTHER_LABELS).map(([k, v]) => h('button', { role: 'menuitem', onclick: () => switchTo('autre', k) }, v)))
+      : null,
+    h(
+      'div',
+      { class: 'p-keys' },
+      session && !session.running
+        ? h('button', { class: 'p-key resume', onclick: resumeSession }, 'Reprendre')
+        : key('appel', 'Appel'),
+      key('pause', 'Pause'),
+      key('dejeuner', 'Déjeuner'),
+      h('button', { class: `p-key other${current?.kind === 'autre' ? ' on' : ''}`, 'aria-expanded': String(ui.otherOpen), onclick: (e) => { e.stopPropagation(); ui.otherOpen = !ui.otherOpen; render(); } }, 'Autre'),
+    ),
   ];
 }
 
@@ -667,8 +739,6 @@ function dock(now) {
         : ACTIVITY_LABELS[current.kind]
     : 'Temps mort';
   const since = current ? current.started_at : idleSince(data.activities, day);
-  const key = (kind, text) =>
-    h('button', { class: `p-key${current?.kind === kind ? ' on' : ''}`, 'aria-pressed': String(current?.kind === kind), onclick: () => (current?.kind === kind ? stopActivity() : switchTo(kind)) }, text);
   return h(
     'footer',
     { class: `p-dock state-${current?.kind ?? 'mort'}` },
@@ -680,19 +750,7 @@ function dock(now) {
       h('span', { class: 'band-clock p-clock', 'data-since': since }, '0:00'),
       h('button', { class: 'p-end', onclick: finishDay, 'aria-label': 'Terminer ma journée' }, 'Fin de journée'),
     ),
-    ui.otherOpen
-      ? h('div', { class: 'p-other', role: 'menu' }, Object.entries(OTHER_LABELS).map(([k, v]) => h('button', { role: 'menuitem', onclick: () => switchTo('autre', k) }, v)))
-      : null,
-    h(
-      'div',
-      { class: 'p-keys' },
-      session && !session.running
-        ? h('button', { class: 'p-key resume', onclick: resumeSession }, 'Reprendre')
-        : key('appel', 'Appel'),
-      key('pause', 'Pause'),
-      key('dejeuner', 'Déjeuner'),
-      h('button', { class: `p-key other${current?.kind === 'autre' ? ' on' : ''}`, 'aria-expanded': String(ui.otherOpen), onclick: (e) => { e.stopPropagation(); ui.otherOpen = !ui.otherOpen; render(); } }, 'Autre'),
-    ),
+    activityKeys(current, session),
   );
 }
 
@@ -766,7 +824,10 @@ function focusPanel(t, session, now) {
   return h(
     'section',
     { class: `p-card tone-focus${session.running ? '' : ' paused'}` },
-    h('p', { class: 'p-kicker' }, session.running ? 'En cours' : 'En pause'),
+    h('div', { class: 'p-focus-top' },
+      h('p', { class: 'p-kicker' }, session.running ? 'En cours' : 'En pause'),
+      h('button', { class: 'p-end', onclick: () => { ui.big = null; savePanel(); render(); } }, 'Réduire'),
+    ),
     h('button', { class: 'p-ticket', onclick: () => openDrawer(t.id) }, ticketNumber(t.number, 'num p-num'), h('span', { class: 'p-label' }, t.label ?? 'Sans intitulé')),
     h(
       'div',
@@ -929,7 +990,7 @@ async function openTicket(t) {
 const PANEL_KEY = 'bac-tickets-panel';
 
 function savePanel() {
-  localStorage.setItem(PANEL_KEY, JSON.stringify({ view: ui.view, pass: ui.pass, drafts: ui.drafts }));
+  localStorage.setItem(PANEL_KEY, JSON.stringify({ view: ui.view, pass: ui.pass, drafts: ui.drafts, big: ui.big }));
 }
 
 function restorePanel() {
@@ -938,6 +999,7 @@ function restorePanel() {
     if (saved?.view) ui.view = saved.view;
     if (saved?.pass) ui.pass = saved.pass;
     if (saved?.drafts) ui.drafts = saved.drafts;
+    if (saved?.big) ui.big = saved.big;
   } catch {}
 }
 
@@ -1299,6 +1361,8 @@ function render() {
     const scroller = app.querySelector('.p-scroll');
     if (ui.pass && pinning()) pinCurrent(scroller);
     else if (scroller) scroller.scrollTop = kept;
+    document.body.classList.toggle('mini', !!app.querySelector('.p-mini-bar'));
+    sendSize();
     if (ui.drawer) renderDrawer();
     return tick();
   }
