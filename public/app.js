@@ -1882,17 +1882,18 @@ function renderDrawer() {
     clearTimeout(timer);
     timer = setTimeout(() => commit({ tickets: [{ ...ticketById(t.id), notes: notes.value || null }] }, { quiet: true }), 600);
   });
-  const quick = [];
+  const save = (patch, message) => commit({ tickets: [{ ...ticketById(t.id), ...patch }] }, { message });
+  const btn = (label, onclick) => h('button', { class: 'btn btn-quiet', onclick }, label);
+  // Ce qui attend une réponse, en haut de la fiche : une phrase, puis son bouton.
+  const asks = [];
+  const ask = (text, ...answers) => asks.push(h('div', { class: 'drawer-ask' }, h('span', null, text), answers));
   if (t.status === 'open') {
-    if (hasMovement(t)) quick.push(h('button', { class: 'btn btn-quiet', onclick: () => commit({ tickets: [{ ...t, seen_at: new Date().toISOString() }] }, { message: 'Marqué vu' }) }, 'Vu, rien de mon côté'));
-    if (t.charge_unknown) quick.push(chargeAnswer(t));
-    else if (takeCharge(t, today(now), tz())) quick.push(h('button', { class: 'btn btn-quiet', onclick: () => commit({ tickets: [{ ...t, taken_at: new Date().toISOString() }] }, { message: 'Marqué pris en charge' }) }, 'Déjà pris en charge'));
-    else if (t.taken_at) quick.push(h('button', { class: 'btn btn-ghost', onclick: () => commit({ tickets: [{ ...t, taken_at: null }] }, { message: 'Prise en charge retirée' }) }, 'Pas encore pris en charge'));
-    if (t.missing_since) quick.push(h('button', { class: 'btn btn-quiet', onclick: () => commit({ tickets: [{ ...t, missing_since: null }] }, { message: 'Gardé dans le bac' }) }, 'Toujours à moi'));
-    quick.push(h('button', { class: 'btn btn-quiet', onclick: () => applyDebrief(t, { done: 'Clôturé', remaining: '', waiting: 'closed', touch: 'tomorrow' }) }, 'Clôturer'));
-    quick.push(h('button', { class: 'btn btn-ghost', onclick: () => { commit({ tickets: [{ ...t, status: 'handed', missing_since: null }] }, { message: `${t.number} retiré du bac` }); closeDrawer(); } }, 'Retirer du bac'));
+    if (hasMovement(t)) ask('Il y a du nouveau dans l’outil.', btn('Vu, rien de mon côté', () => save({ seen_at: new Date().toISOString() }, 'Marqué vu')));
+    if (t.charge_unknown) ask('Déjà pris en charge ?', chargeAnswer(t));
+    else if (takeCharge(t, today(now), tz())) ask('Pas encore pris en charge.', btn('Déjà fait', () => save({ taken_at: new Date().toISOString() }, 'Marqué pris en charge')));
+    if (t.missing_since) ask('Absent de ta dernière récupération.', btn('Toujours à moi', () => save({ missing_since: null }, 'Gardé dans le bac')));
   } else {
-    quick.push(h('button', { class: 'btn btn-quiet', onclick: () => commit({ tickets: [{ ...t, status: 'open', left_at: null, bac_id: currentBac()?.id ?? t.bac_id }] }, { message: 'Rouvert' }) }, 'Rouvrir'));
+    ask(t.status === 'closed' ? 'Ce ticket est clôturé.' : 'Ce ticket n’est plus dans ton bac.', btn('Rouvrir', () => save({ status: 'open', left_at: null, bac_id: currentBac()?.id ?? t.bac_id }, 'Rouvert')));
   }
   d.replaceChildren(
     h(
@@ -1908,15 +1909,18 @@ function renderDrawer() {
         s ? h('span', { class: 'chip chip-warn' }, staleText(s)) : null,
         t.opened_at ? h('span', { class: 'chip' }, `Ouvert il y a ${lateBy(t.opened_at, now)}`) : null,
         t.status === 'open' && takeCharge(t, today(now), tz()) ? h('span', { class: 'chip chip-charge' }, takeChargeText(takeCharge(t, today(now), tz()))) : null,
-        t.taken_at ? h('span', { class: 'chip' }, `Pris en charge ${whenText(t.taken_at)}`) : null,
+        t.taken_at
+          ? h('span', { class: 'chip' }, `Pris en charge ${whenText(t.taken_at)}`,
+              t.status === 'open' ? h('button', { class: 'chip-undo', 'aria-label': 'Annuler la prise en charge', onclick: () => save({ taken_at: null }, 'Prise en charge annulée') }, 'Annuler') : null)
+          : null,
         t.status === 'open'
           ? h('label', { class: 'check urgent-toggle' }, h('input', { type: 'checkbox', checked: !!t.urgent, onchange: (e) => commit({ tickets: [{ ...t, urgent: e.target.checked }] }, { message: e.target.checked ? 'Marqué urgent' : 'Plus urgent' }) }), h('span', null, 'Urgent'))
           : null,
       ),
+      asks.length ? h('div', { class: 'drawer-asks' }, asks) : null,
       t.next_action ? h('p', { class: 'hero-line' }, h('b', null, 'Reste à faire : '), t.next_action) : null,
       t.status === 'open' && !inSession ? h('div', { class: 'hero-actions' }, plannedPicker(), h('button', { class: 'btn btn-signal', onclick: () => startTicket(t, ui.planned) }, 'Je m’y mets')) : null,
       t.status === 'open' ? debriefForm(t, { title: inSession ? 'Débriefer la séance' : t.next_touch_at ? 'Noter un passage' : 'Renseigner sans m’y mettre' }) : null,
-      h('div', { class: 'stack row-wrap' }, quick),
       h('section', null, h('h3', null, 'Notes'), notes, h('p', { class: 'muted small' }, 'Enregistrées au fil de la frappe.')),
       h('section', null, h('h3', null, 'Historique'),
         logs.length
@@ -1930,6 +1934,11 @@ function renderDrawer() {
             ))
           : h('p', { class: 'muted small' }, 'Aucun passage noté.'),
       ),
+      t.status === 'open'
+        ? h('section', { class: 'drawer-leave' },
+            h('div', null, h('h3', null, 'Plus à toi ?'), h('p', { class: 'muted small' }, 'Donné à un collègue ou escaladé. Il quitte ton bac sans être clôturé.')),
+            btn('Retirer du bac', () => { save({ status: 'handed', missing_since: null }, `${t.number} retiré du bac`); closeDrawer(); }))
+        : null,
     ),
   );
 }

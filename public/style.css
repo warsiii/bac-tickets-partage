@@ -279,6 +279,15 @@ dialog::backdrop { background: rgba(20, 33, 43, 0.45); }
 .drawer h3 { font-size: 15px; margin-bottom: 6px; }
 .drawer .debrief { margin-top: 0; padding: 16px; background: var(--paper); border-radius: var(--radius-m); }
 .drawer .hero-actions { margin-top: 0; }
+.drawer-asks { border: 1px solid var(--line); border-left: 4px solid var(--signal); border-radius: 10px; padding: 4px 12px; }
+.drawer-ask { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 8px 0; }
+.drawer-ask + .drawer-ask { border-top: 1px solid var(--line); }
+.drawer-ask .sort-answer { margin: 0; padding: 0; }
+.drawer-leave { display: flex; align-items: center; justify-content: space-between; gap: 16px; border-top: 1px solid var(--line); padding-top: 16px; }
+.drawer-leave p { margin: 0; }
+.drawer-leave .btn { flex-shrink: 0; }
+.chip-undo { all: unset; cursor: pointer; margin-left: 6px; text-decoration: underline; text-underline-offset: 2px; color: var(--ink); }
+.chip-undo:focus-visible { outline: 2px solid var(--ink); }
 .drawer-meta { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
 .urgent-toggle { margin-left: auto; font-weight: 600; }
 .urgent-toggle input { accent-color: var(--urgent); }
