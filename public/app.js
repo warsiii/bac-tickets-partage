@@ -65,11 +65,8 @@ function uid() {
   return `${x.slice(0, 8)}-${x.slice(8, 12)}-${x.slice(12, 16)}-${x.slice(16, 20)}-${x.slice(20)}`;
 }
 
-/** « 26112300418 » s'affiche « 26 11 23 00 418 » : un numéro long se lit par paquets, comme un numéro de téléphone. */
-function ticketNumber(number, cls = 'num') {
-  const groups = /^\d{11}$/.test(number) ? number.match(/^(\d{2})(\d{2})(\d{2})(\d{2})(\d{3})$/).slice(1) : [number];
-  return h('span', { class: cls, 'aria-label': `Ticket ${number}`, title: number }, groups.map((g) => h('span', { 'aria-hidden': 'true' }, g)));
-}
+/** Le numéro tel quel, d'un seul bloc : Ctrl+F et le copier-coller le retrouvent. */
+const ticketNumber = (number, cls = 'num') => h('span', { class: cls }, number);
 
 let toastTimer = 0;
 function toast(text) {
