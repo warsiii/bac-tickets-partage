@@ -516,7 +516,6 @@ export const ACTIVITY_LABELS = {
 export const OTHER_LABELS = {
   collegue: 'Échange collègue',
   n2: 'Sollicitation N2',
-  creation: 'Création de ticket',
   historisation: 'Historisation / admin',
   reunion: 'Réunion',
 };

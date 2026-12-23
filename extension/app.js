@@ -700,7 +700,7 @@ function miniView(now) {
   const current = currentActivity(data.activities);
   const paused = current && current.kind !== 'ticket';
   const asking = overrunBlock(now);
-  const what = paused ? (current.kind === 'autre' && current.detail ? OTHER_LABELS[current.detail] : ACTIVITY_LABELS[current.kind]) : null;
+  const what = paused ? (current.kind === 'autre' && current.detail ? (OTHER_LABELS[current.detail] ?? ACTIVITY_LABELS.autre) : ACTIVITY_LABELS[current.kind]) : null;
   return h(
     'section',
     { class: `p-dock p-mini-bar state-${current?.kind ?? 'mort'}`, 'aria-label': 'Ticket en cours' },
@@ -781,7 +781,7 @@ function dock(now) {
     ? current.kind === 'ticket'
       ? `Ticket ${ticketById(current.ticket_id)?.number ?? ''}`
       : current.kind === 'autre' && current.detail
-        ? OTHER_LABELS[current.detail]
+        ? (OTHER_LABELS[current.detail] ?? ACTIVITY_LABELS.autre)
         : ACTIVITY_LABELS[current.kind]
     : 'Temps mort';
   const since = current ? current.started_at : idleSince(data.activities, day);
@@ -1431,7 +1431,7 @@ function band(now) {
     ? current.kind === 'ticket'
       ? `Ticket ${ticketById(current.ticket_id)?.number ?? ''}`
       : current.kind === 'autre' && current.detail
-        ? OTHER_LABELS[current.detail]
+        ? (OTHER_LABELS[current.detail] ?? ACTIVITY_LABELS.autre)
         : ACTIVITY_LABELS[current.kind]
     : 'Temps mort';
   const since = current ? current.started_at : idleSince(data.activities, day);
