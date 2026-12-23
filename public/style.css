@@ -88,6 +88,7 @@ h1, h2, h3 { font-family: var(--font-display); margin: 0; line-height: 1.2; }
 .daybar-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: #9fb0b3; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 0; }
 .seg-ticket { background: var(--signal); }
+.seg-bac { background: #dfe6e1; }
 .seg-appel { background: #7cc4a0; }
 .seg-autre { background: #8fb3e8; }
 .seg-pause, .seg-dejeuner { background: #6d828c; }
@@ -462,7 +463,7 @@ body.compact { --brick: #b4432f; --urgent: var(--brick); --late: var(--brick); -
 .p-now { display: flex; align-items: center; gap: 7px; }
 .p-dot { width: 9px; height: 9px; border-radius: 50%; background: #8fa1ab; flex-shrink: 0; }
 .state-ticket .p-dot { background: var(--signal); }
-.state-appel .p-dot, .state-autre .p-dot { background: #fff; }
+.state-bac .p-dot, .state-appel .p-dot, .state-autre .p-dot { background: #fff; }
 .state-pause .p-dot, .state-dejeuner .p-dot { background: transparent; box-shadow: inset 0 0 0 2px #fff; }
 .p-now-label { font-weight: 650; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .p-clock { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--signal); }
@@ -559,3 +560,12 @@ body.compact { --brick: #b4432f; --urgent: var(--brick); --late: var(--brick); -
 .compact.mini #toast { top: 6px; bottom: auto; }
 .p-focus-top { display: flex; align-items: center; }
 .p-focus-top .p-kicker { margin: 0; }
+
+/* Le chrono a dépassé la durée prévue : oublié, ou encore dessus ? */
+.overrun { display: flex; flex-direction: column; gap: 6px; padding: 9px 10px; border: 1px solid var(--signal); border-radius: 9px; color: #fff; font-size: 13px; line-height: 1.35; }
+.overrun p { margin: 0; }
+.overrun b { color: var(--signal); }
+.overrun-go { padding: 8px 10px; }
+.overrun-other { display: flex; flex-wrap: wrap; gap: 5px; }
+.overrun-other .p-key { padding: 7px 10px; }
+.hero.focus .overrun { max-width: 460px; margin-top: 16px; }

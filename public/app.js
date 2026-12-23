@@ -17,14 +17,17 @@ import {
   debriefWrites,
   dueNextWorkday,
   endDay,
+  fixOverrun,
   handover,
   hasMovement,
   idleSince,
   lateBy,
   mergeTicketPaste,
   missingFromPaste,
+  nextAsk,
   openDay,
   openSession,
+  overrun,
   parseTicketList,
   sessionMinutes,
   setAsideLog,
@@ -345,9 +348,10 @@ function startTicket(ticket, planned) {
     }
   }
   const sessionId = session && session.ticketId === ticket.id ? session.sessionId : uid();
+  const askAfter = sessionMinutes(data.activities, sessionId, now) + planned;
   changes.activities = switchActivity(
     data.activities,
-    { kind: 'ticket', ticket_id: ticket.id, session_id: sessionId, planned_minutes: planned },
+    { kind: 'ticket', ticket_id: ticket.id, session_id: sessionId, planned_minutes: planned, ask_after: askAfter },
     now,
     uid,
   );
@@ -360,9 +364,48 @@ function startTicket(ticket, planned) {
 function resumeSession() {
   const s = openSession(data.activities, data.logs);
   if (!s) return;
+  const now = new Date();
+  const ask_after = nextAsk(s, sessionMinutes(data.activities, s.sessionId, now));
   commit({
-    activities: switchActivity(data.activities, { kind: 'ticket', ticket_id: s.ticketId, session_id: s.sessionId, planned_minutes: s.planned }, new Date(), uid),
+    activities: switchActivity(data.activities, { kind: 'ticket', ticket_id: s.ticketId, session_id: s.sessionId, planned_minutes: s.planned, ask_after }, now, uid),
   });
+}
+
+/** « Oui, je continue » : le chrono garde tout son temps, la question revient après une nouvelle durée prévue. */
+function keepGoing() {
+  ui.otherOpen = false;
+  const over = overrun(data.activities, data.logs, new Date());
+  if (!over) return render();
+  commit({ activities: [{ id: currentActivity(data.activities).id, ask_after: nextAsk(over.session, over.minutes) }] });
+}
+
+/** « J'ai oublié » : ce que je faisais depuis la durée prévue. Rien à écrire sur le ticket. */
+function forgot(kind, detail = null) {
+  ui.otherOpen = false;
+  commit({ activities: fixOverrun(data.activities, data.logs, { kind, detail }, new Date(), uid) });
+}
+
+/** La question, quand le chrono dépasse la durée prévue. Le chrono tourne toujours. */
+function overrunBlock(now) {
+  const over = overrun(data.activities, data.logs, now);
+  if (!over) return null;
+  const was = (kind, text) => h('button', { class: 'p-key', onclick: () => forgot(kind) }, text);
+  return h(
+    'div',
+    { class: 'overrun', role: 'group', 'aria-label': 'Chrono dépassé' },
+    h('p', null, h('b', null, 'Tu as oublié le chrono ?'), ` ${formatDuration(over.minutes)} pour ${over.session.planned} min prévues.`),
+    h('button', { class: 'p-key overrun-go', onclick: keepGoing }, `Non, je suis encore dessus (+${over.session.planned} min)`),
+    h('p', null, `Oui, depuis ${formatHour(localTime(over.since, tz()))} j’étais :`),
+    h(
+      'div',
+      { class: 'p-keys' },
+      was('bac', 'Sur le bac'),
+      was('pause', 'En pause'),
+      was('appel', 'En appel'),
+      h('button', { class: 'p-key', 'aria-expanded': String(ui.otherOpen), onclick: (e) => { e.stopPropagation(); ui.otherOpen = !ui.otherOpen; render(); } }, 'Autre'),
+    ),
+    ui.otherOpen ? h('div', { class: 'overrun-other' }, Object.entries(OTHER_LABELS).map(([k, v]) => h('button', { class: 'p-key', onclick: () => forgot('autre', k) }, v))) : null,
+  );
 }
 
 function switchTo(kind, detail = null) {
@@ -399,7 +442,7 @@ function finishDay() {
     [
       h('p', null, `${formatDuration(totals.total)} depuis ${started}. Le chrono de la journée s’arrête.`),
       h('ul', { class: 'day-summary' },
-        ['ticket', 'appel', 'autre', 'pause', 'dejeuner', 'mort']
+        ['ticket', 'bac', 'appel', 'autre', 'pause', 'mort']
           .filter((k) => totals[k] > 0)
           .map((k) => h('li', null, h('span', null, k === 'mort' ? 'Temps mort' : ACTIVITY_LABELS[k]), h('strong', null, formatDuration(totals[k])))),
         h('li', null, h('span', null, 'Tickets traités'), h('strong', null, String(handledToday))),
@@ -656,6 +699,7 @@ function miniView(now) {
   if (!t || t.status !== 'open' || ui.pass || ui.debrief === t.id || ui.big === session.sessionId || !openDay(data.activities)) return null;
   const current = currentActivity(data.activities);
   const paused = current && current.kind !== 'ticket';
+  const asking = overrunBlock(now);
   const what = paused ? (current.kind === 'autre' && current.detail ? OTHER_LABELS[current.detail] : ACTIVITY_LABELS[current.kind]) : null;
   return h(
     'section',
@@ -672,13 +716,15 @@ function miniView(now) {
       !paused && session.planned ? h('span', { class: 'p-mini-of' }, `/ ${session.planned} min`) : null,
       h('button', { class: 'p-end', onclick: () => { ui.big = session.sessionId; ui.view = 'now'; savePanel(); render(); } }, 'Agrandir'),
     ),
+    asking,
     h(
       'div',
       { class: 'p-mini-actions' },
       h('button', { class: 'p-btn p-mini-go', onclick: () => { ui.debrief = t.id; ui.view = 'now'; render(); document.querySelector('.debrief textarea')?.focus(); } }, 'Terminer et débriefer'),
       h('button', { class: 'p-key', onclick: setAside }, 'De côté'),
     ),
-    activityKeys(current, session),
+    // La question propose déjà les mêmes états.
+    asking ? null : activityKeys(current, session),
   );
 }
 
@@ -710,9 +756,9 @@ function activityKeys(current, session) {
       { class: 'p-keys' },
       session && !session.running
         ? h('button', { class: 'p-key resume', onclick: resumeSession }, 'Reprendre')
-        : key('appel', 'Appel'),
+        : key('bac', 'Mon bac'),
+      key('appel', 'Appel'),
       key('pause', 'Pause'),
-      key('dejeuner', 'Déjeuner'),
       h('button', { class: `p-key other${current?.kind === 'autre' ? ' on' : ''}`, 'aria-expanded': String(ui.otherOpen), onclick: (e) => { e.stopPropagation(); ui.otherOpen = !ui.otherOpen; render(); } }, 'Autre'),
     ),
   ];
@@ -828,6 +874,8 @@ function focusPanel(t, session, now) {
       h('p', { class: 'p-kicker' }, session.running ? 'En cours' : 'En pause'),
       h('button', { class: 'p-end', onclick: () => { ui.big = null; savePanel(); render(); } }, 'Réduire'),
     ),
+    // Avant le reste : plus bas, le dock la cacherait.
+    overrunBlock(now),
     h('button', { class: 'p-ticket', onclick: () => openDrawer(t.id) }, ticketNumber(t.number, 'num p-num'), h('span', { class: 'p-label' }, t.label ?? 'Sans intitulé')),
     h(
       'div',
@@ -1398,7 +1446,7 @@ function band(now) {
       : null,
   );
   const totals = dayTotals(data.activities, day, now);
-  const segs = ['ticket', 'appel', 'autre', 'pause', 'dejeuner', 'mort'];
+  const segs = ['ticket', 'bac', 'appel', 'autre', 'pause', 'mort'];
   const names = { ...ACTIVITY_LABELS, mort: 'Temps mort' };
   return h(
     'header',
@@ -1409,10 +1457,10 @@ function band(now) {
       'div',
       { class: 'band-actions' },
       session && !session.running ? h('button', { class: 'pill resume', onclick: resumeSession }, `Reprendre ${ticketById(session.ticketId)?.number ?? ''}`) : null,
+      pick('bac', 'Gestion du bac'),
       pick('appel', 'Appel'),
-      other,
       pick('pause', 'Pause'),
-      pick('dejeuner', 'Déjeuner'),
+      other,
       current ? h('button', { class: 'pill ghost', onclick: stopActivity }, 'Rien en cours') : null,
       h('button', { class: 'pill end', onclick: finishDay }, '■ Terminer ma journée'),
     ),
@@ -1517,6 +1565,7 @@ function focusCard(t, session, now) {
       session.planned ? h('span', { class: 'timer-of' }, `sur ${session.planned} min`) : null,
       session.planned ? h('div', { class: 'timer-bar' }, h('span', { 'data-progress': session.sessionId, 'data-planned': session.planned })) : null,
     ),
+    debriefing ? null : overrunBlock(now),
     debriefing
       ? debriefForm(t, { onCancel: () => { ui.debrief = null; render(); } })
       : h(

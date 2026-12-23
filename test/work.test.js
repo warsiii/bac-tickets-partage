@@ -4,10 +4,15 @@ import { test } from 'node:test';
 import {
   addBusinessDays,
   dailyPace,
+  dayTotals,
   debriefWrites,
+  fixOverrun,
   handover,
   mergeTicketPaste,
   missingFromPaste,
+  nextAsk,
+  openSession,
+  overrun,
   parseTicketList,
   setAsideLog,
   staleness,
@@ -179,4 +184,44 @@ test('un ticket parti du bac avec une raison se rouvre s’il revient dans la li
   assert.equal(t.charge_unknown, true);
   // Clôturé sans avoir quitté la liste : il reste clôturé.
   assert.equal(mergeTicketPaste([{ ...gone, status: 'closed', left_at: null }], 'b', [p]).updated.length, 0);
+});
+
+const row = (kind, from, to, fields = {}) => ({ id: `${kind}${from}`, kind, detail: null, ticket_id: null, session_id: null, planned_minutes: null, started_at: ago(from * 60_000), ended_at: to === null ? null : ago(to * 60_000), ...fields });
+const SEANCE = { ticket_id: 'a', session_id: 's', planned_minutes: 15 };
+const apply = (rows, writes) => [...rows.filter((r) => !writes.some((w) => w.id === r.id)), ...writes];
+let n = 0;
+const newId = () => `n${n++}`;
+
+test('chrono oublié : le ticket garde la durée prévue, la pause prend le reste, puis on est sur le bac', () => {
+  const rows = [row('journee', 200, null), row('ticket', 133, null, SEANCE)];
+  assert.equal(overrun([rows[0], row('ticket', 14, null, SEANCE)], [], NOW), null);
+  const over = overrun(rows, [], NOW);
+  assert.equal(over.minutes, 133);
+  assert.equal(over.since, ago(118 * 60_000));
+  const after = apply(rows, fixOverrun(rows, [], { kind: 'pause' }, NOW, newId));
+  const totals = dayTotals(after, rows[0], NOW);
+  assert.deepEqual([totals.ticket, totals.pause, totals.bac, totals.mort], [15, 118, 0, 67]);
+  assert.equal(after.find((a) => a.kind === 'bac').ended_at, null);
+  assert.equal(openSession(after, []).running, false);
+  assert.equal(overrun(after, [], NOW), null);
+});
+
+test('chrono oublié en deux morceaux : on compte la séance entière ; « sur le bac » reste en cours', () => {
+  const rows = [row('journee', 200, null), row('ticket', 100, 90, SEANCE), row('ticket', 60, null, SEANCE)];
+  assert.equal(overrun(rows, [], NOW).since, ago(55 * 60_000));
+  const after = apply(rows, fixOverrun(rows, [], { kind: 'bac' }, NOW, newId));
+  const totals = dayTotals(after, rows[0], NOW);
+  assert.deepEqual([totals.ticket, totals.bac], [15, 55]);
+});
+
+test('« encore dessus » repose la question après une nouvelle durée prévue', () => {
+  const session = { planned: 15, askAfter: 15 };
+  assert.equal(nextAsk(session, 20), 35);
+  assert.equal(nextAsk(session, 6), 15);
+  assert.equal(overrun([row('ticket', 30, null, { ...SEANCE, ask_after: 35 })], [], NOW), null);
+});
+
+test('un ancien déjeuner compte comme une pause', () => {
+  const day = row('journee', 100, null);
+  assert.equal(dayTotals([day, row('dejeuner', 60, 20), row('pause', 10, 5)], day, NOW).pause, 45);
 });

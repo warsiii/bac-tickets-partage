@@ -22,7 +22,7 @@ Ensuite, ouvre toujours le bac avec `ouvrir-bac.cmd` : il récupère la dernièr
 
 ## L'extension Chrome (le bac posé sur l'outil)
 
-Le dossier `extension/` affiche le bac dans un **panneau flottant** de taille fixe (360 × 420) sur la page de l'outil : tu le déplaces par sa barre, tu le réduis en pastille (–). Pendant que tu travailles sur un ticket, il se réduit à un petit bandeau (« Agrandir » le rouvre en entier). Il a sa propre vue : trois onglets (Maintenant, File, Bac) et le temps dans un dock en bas (Appel, Pause, Déjeuner, Autre, Fin de journée).
+Le dossier `extension/` affiche le bac dans un **panneau flottant** de taille fixe (360 × 420) sur la page de l'outil : tu le déplaces par sa barre, tu le réduis en pastille (–). Pendant que tu travailles sur un ticket, il se réduit à un petit bandeau (« Agrandir » le rouvre en entier). Il a sa propre vue : trois onglets (Maintenant, File, Bac) et le temps dans un dock en bas (Mon bac, Appel, Pause, Autre, Fin de journée).
 
 **L'installer, une seule fois :**
 
@@ -74,8 +74,9 @@ Dans un fichier que tu choisis, par exemple dans le dossier de la page. Rien ne 
 - **Qui traînent :** le ticket muet depuis le plus longtemps passe en premier. Un ticket que tu n'as jamais touché compte double. L'âge ne sert qu'à départager.
 - **Règle des 48 h ouvrées :** à chaque débrief, tu choisis quand repasser : dans 2 h, demain ou dans 48 h. Le week-end ne compte pas.
 - **Séance de concentration :** « Je m'y mets » lance un chrono de 15, 30 ou 45 min. Un appel ou une pause coupe la séance, puis tu la reprends. « Mettre de côté » garde le temps passé.
+- **Chrono oublié :** passé la durée prévue, le chrono tourne toujours et le bac demande si tu es encore dessus. Sinon, dis ce que tu faisais depuis (bac, pause, appel, autre) : le ticket garde la durée prévue, le reste du temps va au bon endroit.
 - **Débrief :** tu notes ce que tu as fait, ce qu'il reste à faire, qui doit agir et quand repasser. L'historique garde chaque passage.
-- **Barre de la journée :** elle montre le temps passé en ticket, en appel, en autre travail et en pause, et le **temps mort**, c'est-à-dire le temps où rien n'est en cours.
+- **Barre de la journée :** elle montre le temps passé en ticket, sur la gestion du bac, en appel, en autre travail et en pause (déjeuner compris), et le **temps mort**, c'est-à-dire le temps où rien n'est en cours.
 - **On me demande… :** pour noter au vol ce qu'on te demande, sans lâcher ton ticket.
 - **Ton rythme :** les tickets traités et clôturés chaque jour, sur les 10 derniers jours ouvrés.
 - **Passation :** le texte prêt à coller pour le collègue qui reprend le bac.

@@ -98,6 +98,7 @@ h1, h2, h3 { font-family: var(--font-display); margin: 0; line-height: 1.2; }
 .daybar-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; font-size: 12px; color: #9fb0b3; }
 .dot { display: inline-block; width: 8px; height: 8px; border-radius: 50%; margin-right: 5px; vertical-align: 0; }
 .seg-ticket { background: var(--signal); }
+.seg-bac { background: #dfe6e1; }
 .seg-appel { background: #7cc4a0; }
 .seg-autre { background: #8fb3e8; }
 .seg-pause, .seg-dejeuner { background: #6d828c; }
@@ -472,7 +473,7 @@ body.compact { --brick: #b4432f; --urgent: var(--brick); --late: var(--brick); -
 .p-now { display: flex; align-items: center; gap: 7px; }
 .p-dot { width: 9px; height: 9px; border-radius: 50%; background: #8fa1ab; flex-shrink: 0; }
 .state-ticket .p-dot { background: var(--signal); }
-.state-appel .p-dot, .state-autre .p-dot { background: #fff; }
+.state-bac .p-dot, .state-appel .p-dot, .state-autre .p-dot { background: #fff; }
 .state-pause .p-dot, .state-dejeuner .p-dot { background: transparent; box-shadow: inset 0 0 0 2px #fff; }
 .p-now-label { font-weight: 650; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .p-clock { font-variant-numeric: tabular-nums; font-weight: 700; color: var(--signal); }
@@ -569,6 +570,15 @@ body.compact { --brick: #b4432f; --urgent: var(--brick); --late: var(--brick); -
 .compact.mini #toast { top: 6px; bottom: auto; }
 .p-focus-top { display: flex; align-items: center; }
 .p-focus-top .p-kicker { margin: 0; }
+
+/* Le chrono a dépassé la durée prévue : oublié, ou encore dessus ? */
+.overrun { display: flex; flex-direction: column; gap: 6px; padding: 9px 10px; border: 1px solid var(--signal); border-radius: 9px; color: #fff; font-size: 13px; line-height: 1.35; }
+.overrun p { margin: 0; }
+.overrun b { color: var(--signal); }
+.overrun-go { padding: 8px 10px; }
+.overrun-other { display: flex; flex-wrap: wrap; gap: 5px; }
+.overrun-other .p-key { padding: 7px 10px; }
+.hero.focus .overrun { max-width: 460px; margin-top: 16px; }
 </style>
     
   </head>
@@ -661,7 +671,7 @@ function formatDuration(total) {
 return { addDays, isoWeekday, localTime, localDate, logicalDate, zonedToIso, formatDayShort, formatHour, formatDuration };
 })();
 
-const { WAITING_LABELS, NOTES_MAX, parseAgo, hasMovement, parseTicketList, mergeTicketPaste, missingFromPaste, ticketType, addBusinessDays, TOUCH_LABELS, nextTouch, TAKE_CHARGE_DAYS, TAKE_CHARGE_ALERT_DAYS, businessDaysUntil, numberDate, takeChargeDue, takeCharge, AGE_DAYS_PER_IDLE_DAY, NEVER_TOUCHED_FACTOR, STALE_IDLE_DAYS, STALE_AGE_DAYS, staleness, QUEUE_TITLES, QUEUE_HINTS, QUEUE_ORDER, workQueue, dueNextWorkday, lateBy, debriefWrites, SET_ASIDE, setAsideLog, dailyPace, averagePace, handover, ACTIVITY_LABELS, OTHER_LABELS, openDay, currentActivity, switchActivity, endDay, sessionMinutes, openSession, dayTotals, idleSince, clock } = (() => {
+const { WAITING_LABELS, NOTES_MAX, parseAgo, hasMovement, parseTicketList, mergeTicketPaste, missingFromPaste, ticketType, addBusinessDays, TOUCH_LABELS, nextTouch, TAKE_CHARGE_DAYS, TAKE_CHARGE_ALERT_DAYS, businessDaysUntil, numberDate, takeChargeDue, takeCharge, AGE_DAYS_PER_IDLE_DAY, NEVER_TOUCHED_FACTOR, STALE_IDLE_DAYS, STALE_AGE_DAYS, staleness, QUEUE_TITLES, QUEUE_HINTS, QUEUE_ORDER, workQueue, dueNextWorkday, lateBy, debriefWrites, SET_ASIDE, setAsideLog, dailyPace, averagePace, handover, ACTIVITY_LABELS, OTHER_LABELS, openDay, currentActivity, switchActivity, endDay, sessionMinutes, openSession, overrun, nextAsk, fixOverrun, dayTotals, idleSince, clock } = (() => {
 // Le cœur du bac : lecture des listes collées, ordre de la file, débriefs, rythme, passation, barre d'activité.
 // Aucune dépendance au navigateur ni au serveur : testé avec `node --test`.
 
@@ -1169,15 +1179,17 @@ function handover(tickets, logs, timeZone) {
 const ACTIVITY_LABELS = {
   journee: 'Journée',
   ticket: 'Ticket',
+  bac: 'Gestion du bac',
   appel: 'Appel',
   autre: 'Autre travail',
   pause: 'Pause',
-  dejeuner: 'Déjeuner',
+  dejeuner: 'Pause', // les anciennes journées : le déjeuner est une pause
 };
 
 const OTHER_LABELS = {
-  creation: 'Création de ticket',
   collegue: 'Échange collègue',
+  n2: 'Sollicitation N2',
+  creation: 'Création de ticket',
   historisation: 'Historisation / admin',
   reunion: 'Réunion',
 };
@@ -1239,21 +1251,53 @@ function openSession(activities, logs) {
   const debriefed = new Set(logs.map((l) => l.session_id).filter(Boolean));
   const last = latest(activities.filter((a) => a.kind === 'ticket' && a.session_id && a.ticket_id));
   if (!last || debriefed.has(last.session_id)) return null;
-  return { ticketId: last.ticket_id, sessionId: last.session_id, planned: last.planned_minutes, running: !last.ended_at };
+  return { ticketId: last.ticket_id, sessionId: last.session_id, planned: last.planned_minutes, askAfter: last.ask_after ?? last.planned_minutes, running: !last.ended_at };
+}
+
+/**
+ * La durée prévue est dépassée et le chrono tourne encore : peut-être oublié. since : le moment où la durée a été
+ * atteinte. null tant qu'il n'y a rien à demander.
+ */
+function overrun(activities, logs, now) {
+  const session = openSession(activities, logs);
+  const current = currentActivity(activities);
+  if (!session?.running || !session.askAfter || current?.session_id !== session.sessionId) return null;
+  const minutes = sessionMinutes(activities, session.sessionId, now);
+  if (minutes < session.askAfter) return null;
+  const since = new Date(now.getTime() - (minutes - session.askAfter) * 60_000).toISOString();
+  return { session, minutes, since: since > current.started_at ? since : current.started_at };
+}
+
+/** À combien de minutes de séance reposer la question, quand on continue ou qu'on reprend maintenant. */
+const nextAsk = (session, minutes) =>
+  !session.planned ? null : minutes < session.askAfter ? session.askAfter : minutes + session.planned;
+
+/**
+ * « J'ai oublié » : le ticket s'arrête à la durée prévue, le temps d'après va à ce que je faisais vraiment. Je suis
+ * de retour devant le bac : c'est l'état qui suit.
+ */
+function fixOverrun(activities, logs, next, now, newId) {
+  const over = overrun(activities, logs, now);
+  if (!over) return [];
+  const at = now.toISOString();
+  const writes = [{ ...currentActivity(activities), ended_at: over.since }];
+  if (next.kind !== 'bac') writes.push({ ...blank(newId(), next.kind, over.since), detail: next.detail ?? null, ended_at: at });
+  writes.push(blank(newId(), 'bac', next.kind === 'bac' ? over.since : at));
+  return writes;
 }
 
 /** Le temps de la journée par état, et le temps mort : ce qu'aucun état ne couvre. */
 function dayTotals(activities, day, now) {
   const end = day.ended_at ?? now.toISOString();
-  const totals = { ticket: 0, appel: 0, autre: 0, pause: 0, dejeuner: 0, mort: 0, total: minutesBetween(day.started_at, end) };
+  const totals = { ticket: 0, bac: 0, appel: 0, autre: 0, pause: 0, mort: 0, total: minutesBetween(day.started_at, end) };
   for (const a of activities) {
     if (a.kind === 'journee') continue;
     const from = a.started_at > day.started_at ? a.started_at : day.started_at;
     const stop = a.ended_at ?? now.toISOString();
     const to = stop < end ? stop : end;
-    if (to > from) totals[a.kind] += minutesBetween(from, to);
+    if (to > from) totals[a.kind === 'dejeuner' ? 'pause' : a.kind] += minutesBetween(from, to);
   }
-  totals.mort = Math.max(0, totals.total - totals.ticket - totals.appel - totals.autre - totals.pause - totals.dejeuner);
+  totals.mort = Math.max(0, totals.total - totals.ticket - totals.bac - totals.appel - totals.autre - totals.pause);
   return totals;
 }
 
@@ -1274,7 +1318,7 @@ function clock(totalSeconds) {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
 }
 
-return { WAITING_LABELS, NOTES_MAX, parseAgo, hasMovement, parseTicketList, mergeTicketPaste, missingFromPaste, ticketType, addBusinessDays, TOUCH_LABELS, nextTouch, TAKE_CHARGE_DAYS, TAKE_CHARGE_ALERT_DAYS, businessDaysUntil, numberDate, takeChargeDue, takeCharge, AGE_DAYS_PER_IDLE_DAY, NEVER_TOUCHED_FACTOR, STALE_IDLE_DAYS, STALE_AGE_DAYS, staleness, QUEUE_TITLES, QUEUE_HINTS, QUEUE_ORDER, workQueue, dueNextWorkday, lateBy, debriefWrites, SET_ASIDE, setAsideLog, dailyPace, averagePace, handover, ACTIVITY_LABELS, OTHER_LABELS, openDay, currentActivity, switchActivity, endDay, sessionMinutes, openSession, dayTotals, idleSince, clock };
+return { WAITING_LABELS, NOTES_MAX, parseAgo, hasMovement, parseTicketList, mergeTicketPaste, missingFromPaste, ticketType, addBusinessDays, TOUCH_LABELS, nextTouch, TAKE_CHARGE_DAYS, TAKE_CHARGE_ALERT_DAYS, businessDaysUntil, numberDate, takeChargeDue, takeCharge, AGE_DAYS_PER_IDLE_DAY, NEVER_TOUCHED_FACTOR, STALE_IDLE_DAYS, STALE_AGE_DAYS, staleness, QUEUE_TITLES, QUEUE_HINTS, QUEUE_ORDER, workQueue, dueNextWorkday, lateBy, debriefWrites, SET_ASIDE, setAsideLog, dailyPace, averagePace, handover, ACTIVITY_LABELS, OTHER_LABELS, openDay, currentActivity, switchActivity, endDay, sessionMinutes, openSession, overrun, nextAsk, fixOverrun, dayTotals, idleSince, clock };
 })();
 
 {
@@ -1589,9 +1633,10 @@ function startTicket(ticket, planned) {
     }
   }
   const sessionId = session && session.ticketId === ticket.id ? session.sessionId : uid();
+  const askAfter = sessionMinutes(data.activities, sessionId, now) + planned;
   changes.activities = switchActivity(
     data.activities,
-    { kind: 'ticket', ticket_id: ticket.id, session_id: sessionId, planned_minutes: planned },
+    { kind: 'ticket', ticket_id: ticket.id, session_id: sessionId, planned_minutes: planned, ask_after: askAfter },
     now,
     uid,
   );
@@ -1604,9 +1649,48 @@ function startTicket(ticket, planned) {
 function resumeSession() {
   const s = openSession(data.activities, data.logs);
   if (!s) return;
+  const now = new Date();
+  const ask_after = nextAsk(s, sessionMinutes(data.activities, s.sessionId, now));
   commit({
-    activities: switchActivity(data.activities, { kind: 'ticket', ticket_id: s.ticketId, session_id: s.sessionId, planned_minutes: s.planned }, new Date(), uid),
+    activities: switchActivity(data.activities, { kind: 'ticket', ticket_id: s.ticketId, session_id: s.sessionId, planned_minutes: s.planned, ask_after }, now, uid),
   });
+}
+
+/** « Oui, je continue » : le chrono garde tout son temps, la question revient après une nouvelle durée prévue. */
+function keepGoing() {
+  ui.otherOpen = false;
+  const over = overrun(data.activities, data.logs, new Date());
+  if (!over) return render();
+  commit({ activities: [{ id: currentActivity(data.activities).id, ask_after: nextAsk(over.session, over.minutes) }] });
+}
+
+/** « J'ai oublié » : ce que je faisais depuis la durée prévue. Rien à écrire sur le ticket. */
+function forgot(kind, detail = null) {
+  ui.otherOpen = false;
+  commit({ activities: fixOverrun(data.activities, data.logs, { kind, detail }, new Date(), uid) });
+}
+
+/** La question, quand le chrono dépasse la durée prévue. Le chrono tourne toujours. */
+function overrunBlock(now) {
+  const over = overrun(data.activities, data.logs, now);
+  if (!over) return null;
+  const was = (kind, text) => h('button', { class: 'p-key', onclick: () => forgot(kind) }, text);
+  return h(
+    'div',
+    { class: 'overrun', role: 'group', 'aria-label': 'Chrono dépassé' },
+    h('p', null, h('b', null, 'Tu as oublié le chrono ?'), ` ${formatDuration(over.minutes)} pour ${over.session.planned} min prévues.`),
+    h('button', { class: 'p-key overrun-go', onclick: keepGoing }, `Non, je suis encore dessus (+${over.session.planned} min)`),
+    h('p', null, `Oui, depuis ${formatHour(localTime(over.since, tz()))} j’étais :`),
+    h(
+      'div',
+      { class: 'p-keys' },
+      was('bac', 'Sur le bac'),
+      was('pause', 'En pause'),
+      was('appel', 'En appel'),
+      h('button', { class: 'p-key', 'aria-expanded': String(ui.otherOpen), onclick: (e) => { e.stopPropagation(); ui.otherOpen = !ui.otherOpen; render(); } }, 'Autre'),
+    ),
+    ui.otherOpen ? h('div', { class: 'overrun-other' }, Object.entries(OTHER_LABELS).map(([k, v]) => h('button', { class: 'p-key', onclick: () => forgot('autre', k) }, v))) : null,
+  );
 }
 
 function switchTo(kind, detail = null) {
@@ -1643,7 +1727,7 @@ function finishDay() {
     [
       h('p', null, `${formatDuration(totals.total)} depuis ${started}. Le chrono de la journée s’arrête.`),
       h('ul', { class: 'day-summary' },
-        ['ticket', 'appel', 'autre', 'pause', 'dejeuner', 'mort']
+        ['ticket', 'bac', 'appel', 'autre', 'pause', 'mort']
           .filter((k) => totals[k] > 0)
           .map((k) => h('li', null, h('span', null, k === 'mort' ? 'Temps mort' : ACTIVITY_LABELS[k]), h('strong', null, formatDuration(totals[k])))),
         h('li', null, h('span', null, 'Tickets traités'), h('strong', null, String(handledToday))),
@@ -1900,6 +1984,7 @@ function miniView(now) {
   if (!t || t.status !== 'open' || ui.pass || ui.debrief === t.id || ui.big === session.sessionId || !openDay(data.activities)) return null;
   const current = currentActivity(data.activities);
   const paused = current && current.kind !== 'ticket';
+  const asking = overrunBlock(now);
   const what = paused ? (current.kind === 'autre' && current.detail ? OTHER_LABELS[current.detail] : ACTIVITY_LABELS[current.kind]) : null;
   return h(
     'section',
@@ -1916,13 +2001,15 @@ function miniView(now) {
       !paused && session.planned ? h('span', { class: 'p-mini-of' }, `/ ${session.planned} min`) : null,
       h('button', { class: 'p-end', onclick: () => { ui.big = session.sessionId; ui.view = 'now'; savePanel(); render(); } }, 'Agrandir'),
     ),
+    asking,
     h(
       'div',
       { class: 'p-mini-actions' },
       h('button', { class: 'p-btn p-mini-go', onclick: () => { ui.debrief = t.id; ui.view = 'now'; render(); document.querySelector('.debrief textarea')?.focus(); } }, 'Terminer et débriefer'),
       h('button', { class: 'p-key', onclick: setAside }, 'De côté'),
     ),
-    activityKeys(current, session),
+    // La question propose déjà les mêmes états.
+    asking ? null : activityKeys(current, session),
   );
 }
 
@@ -1954,9 +2041,9 @@ function activityKeys(current, session) {
       { class: 'p-keys' },
       session && !session.running
         ? h('button', { class: 'p-key resume', onclick: resumeSession }, 'Reprendre')
-        : key('appel', 'Appel'),
+        : key('bac', 'Mon bac'),
+      key('appel', 'Appel'),
       key('pause', 'Pause'),
-      key('dejeuner', 'Déjeuner'),
       h('button', { class: `p-key other${current?.kind === 'autre' ? ' on' : ''}`, 'aria-expanded': String(ui.otherOpen), onclick: (e) => { e.stopPropagation(); ui.otherOpen = !ui.otherOpen; render(); } }, 'Autre'),
     ),
   ];
@@ -2072,6 +2159,8 @@ function focusPanel(t, session, now) {
       h('p', { class: 'p-kicker' }, session.running ? 'En cours' : 'En pause'),
       h('button', { class: 'p-end', onclick: () => { ui.big = null; savePanel(); render(); } }, 'Réduire'),
     ),
+    // Avant le reste : plus bas, le dock la cacherait.
+    overrunBlock(now),
     h('button', { class: 'p-ticket', onclick: () => openDrawer(t.id) }, ticketNumber(t.number, 'num p-num'), h('span', { class: 'p-label' }, t.label ?? 'Sans intitulé')),
     h(
       'div',
@@ -2642,7 +2731,7 @@ function band(now) {
       : null,
   );
   const totals = dayTotals(data.activities, day, now);
-  const segs = ['ticket', 'appel', 'autre', 'pause', 'dejeuner', 'mort'];
+  const segs = ['ticket', 'bac', 'appel', 'autre', 'pause', 'mort'];
   const names = { ...ACTIVITY_LABELS, mort: 'Temps mort' };
   return h(
     'header',
@@ -2653,10 +2742,10 @@ function band(now) {
       'div',
       { class: 'band-actions' },
       session && !session.running ? h('button', { class: 'pill resume', onclick: resumeSession }, `Reprendre ${ticketById(session.ticketId)?.number ?? ''}`) : null,
+      pick('bac', 'Gestion du bac'),
       pick('appel', 'Appel'),
-      other,
       pick('pause', 'Pause'),
-      pick('dejeuner', 'Déjeuner'),
+      other,
       current ? h('button', { class: 'pill ghost', onclick: stopActivity }, 'Rien en cours') : null,
       h('button', { class: 'pill end', onclick: finishDay }, '■ Terminer ma journée'),
     ),
@@ -2761,6 +2850,7 @@ function focusCard(t, session, now) {
       session.planned ? h('span', { class: 'timer-of' }, `sur ${session.planned} min`) : null,
       session.planned ? h('div', { class: 'timer-bar' }, h('span', { 'data-progress': session.sessionId, 'data-planned': session.planned })) : null,
     ),
+    debriefing ? null : overrunBlock(now),
     debriefing
       ? debriefForm(t, { onCancel: () => { ui.debrief = null; render(); } })
       : h(

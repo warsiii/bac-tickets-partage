@@ -506,15 +506,17 @@ export function handover(tickets, logs, timeZone) {
 export const ACTIVITY_LABELS = {
   journee: 'Journée',
   ticket: 'Ticket',
+  bac: 'Gestion du bac',
   appel: 'Appel',
   autre: 'Autre travail',
   pause: 'Pause',
-  dejeuner: 'Déjeuner',
+  dejeuner: 'Pause', // les anciennes journées : le déjeuner est une pause
 };
 
 export const OTHER_LABELS = {
-  creation: 'Création de ticket',
   collegue: 'Échange collègue',
+  n2: 'Sollicitation N2',
+  creation: 'Création de ticket',
   historisation: 'Historisation / admin',
   reunion: 'Réunion',
 };
@@ -576,21 +578,53 @@ export function openSession(activities, logs) {
   const debriefed = new Set(logs.map((l) => l.session_id).filter(Boolean));
   const last = latest(activities.filter((a) => a.kind === 'ticket' && a.session_id && a.ticket_id));
   if (!last || debriefed.has(last.session_id)) return null;
-  return { ticketId: last.ticket_id, sessionId: last.session_id, planned: last.planned_minutes, running: !last.ended_at };
+  return { ticketId: last.ticket_id, sessionId: last.session_id, planned: last.planned_minutes, askAfter: last.ask_after ?? last.planned_minutes, running: !last.ended_at };
+}
+
+/**
+ * La durée prévue est dépassée et le chrono tourne encore : peut-être oublié. since : le moment où la durée a été
+ * atteinte. null tant qu'il n'y a rien à demander.
+ */
+export function overrun(activities, logs, now) {
+  const session = openSession(activities, logs);
+  const current = currentActivity(activities);
+  if (!session?.running || !session.askAfter || current?.session_id !== session.sessionId) return null;
+  const minutes = sessionMinutes(activities, session.sessionId, now);
+  if (minutes < session.askAfter) return null;
+  const since = new Date(now.getTime() - (minutes - session.askAfter) * 60_000).toISOString();
+  return { session, minutes, since: since > current.started_at ? since : current.started_at };
+}
+
+/** À combien de minutes de séance reposer la question, quand on continue ou qu'on reprend maintenant. */
+export const nextAsk = (session, minutes) =>
+  !session.planned ? null : minutes < session.askAfter ? session.askAfter : minutes + session.planned;
+
+/**
+ * « J'ai oublié » : le ticket s'arrête à la durée prévue, le temps d'après va à ce que je faisais vraiment. Je suis
+ * de retour devant le bac : c'est l'état qui suit.
+ */
+export function fixOverrun(activities, logs, next, now, newId) {
+  const over = overrun(activities, logs, now);
+  if (!over) return [];
+  const at = now.toISOString();
+  const writes = [{ ...currentActivity(activities), ended_at: over.since }];
+  if (next.kind !== 'bac') writes.push({ ...blank(newId(), next.kind, over.since), detail: next.detail ?? null, ended_at: at });
+  writes.push(blank(newId(), 'bac', next.kind === 'bac' ? over.since : at));
+  return writes;
 }
 
 /** Le temps de la journée par état, et le temps mort : ce qu'aucun état ne couvre. */
 export function dayTotals(activities, day, now) {
   const end = day.ended_at ?? now.toISOString();
-  const totals = { ticket: 0, appel: 0, autre: 0, pause: 0, dejeuner: 0, mort: 0, total: minutesBetween(day.started_at, end) };
+  const totals = { ticket: 0, bac: 0, appel: 0, autre: 0, pause: 0, mort: 0, total: minutesBetween(day.started_at, end) };
   for (const a of activities) {
     if (a.kind === 'journee') continue;
     const from = a.started_at > day.started_at ? a.started_at : day.started_at;
     const stop = a.ended_at ?? now.toISOString();
     const to = stop < end ? stop : end;
-    if (to > from) totals[a.kind] += minutesBetween(from, to);
+    if (to > from) totals[a.kind === 'dejeuner' ? 'pause' : a.kind] += minutesBetween(from, to);
   }
-  totals.mort = Math.max(0, totals.total - totals.ticket - totals.appel - totals.autre - totals.pause - totals.dejeuner);
+  totals.mort = Math.max(0, totals.total - totals.ticket - totals.bac - totals.appel - totals.autre - totals.pause);
   return totals;
 }
 
