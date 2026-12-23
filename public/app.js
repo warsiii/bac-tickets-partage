@@ -687,7 +687,7 @@ function panelView(now) {
         ),
       ),
     ),
-    h('div', { class: 'p-scroll', role: 'tabpanel' }, ui.view === 'file' ? fileView(groups, now) : ui.view === 'bac' ? bacView(groups) : nowView(groups, now)),
+    h('div', { class: 'p-scroll', role: 'tabpanel' }, ui.view === 'file' ? fileView(groups, now) : ui.view === 'bac' ? bacView() : nowView(groups, now)),
     dock(now),
   ];
 }
@@ -937,12 +937,14 @@ function fileView(groups, now) {
   });
 }
 
-// Bac : un bouton récupère tout le bac, puis le passage commence.
-function bacView(groups) {
+// Bac : d'abord la récupération et le passage, puis le bac complet, et les réglages repliés.
+function bacView() {
   const page = bacPage();
   const onPage = page && ui.tab?.url === page;
+  const away = page && !onPage;
   const open = bacTickets().filter((t) => t.status === 'open');
   const pending = open.filter((t) => t.charge_unknown).length;
+  const collect = () => scanTab({ full: true, inherited: true, after: startPass });
   return [
     h(
       'section',
@@ -950,26 +952,42 @@ function bacView(groups) {
       h('p', { class: 'p-kicker' }, 'Ton bac'),
       h('h1', { class: 'p-big' }, String(open.length), h('span', { class: 'p-unit' }, ' ouverts')),
       h('p', { class: 'p-text' }, page ? (onPage ? 'Tu es sur la page de ton bac.' : 'Tu n’es pas sur la page de ton bac.') : 'Va sur la page de ton bac (filtrée pour tout afficher).'),
-      h('button', { class: 'p-btn p-primary', onclick: () => scanTab({ full: true, inherited: true, after: startPass }) }, 'Récupérer mon bac'),
-      page && !onPage ? h('button', { class: 'p-btn p-soft', onclick: () => chrome.tabs.update(ui.tab?.id, { url: page }) }, 'Aller à la page de mon bac') : null,
+      page ? null : h('button', { class: 'p-btn p-soft', onclick: saveBacPage }, 'Cette page est la page de mon bac'),
+      away ? h('button', { class: 'p-btn p-primary', onclick: () => chrome.tabs.update(ui.tab?.id, { url: page }) }, 'Aller à la page de mon bac') : null,
+      h('button', { class: `p-btn ${away ? 'p-soft' : 'p-primary'}`, onclick: collect }, away ? 'Récupérer depuis cette page' : 'Récupérer mon bac'),
+      open.length ? h('button', { class: 'p-btn p-soft', onclick: startPass }, pending ? `Passage du bac (${pending} à décider)` : 'Revoir mes tickets un par un') : null,
     ),
-    open.length ? h('button', { class: 'p-btn p-soft', onclick: startPass }, pending ? `Passage du bac (${pending} à décider)` : 'Repasser tout le bac') : null,
-    h(
-      'section',
-      { class: 'p-settings' },
-      h('button', { class: 'p-link', onclick: saveBacPage }, page ? 'Cette page devient la page de mon bac' : 'Cette page est la page de mon bac'),
-      ticketUrlSetting(),
-      ui.siteKept === false ? h('button', { class: 'p-link', onclick: keepOnSite }, 'Garder le panneau en changeant de page') : null,
-      h('button', { class: 'p-link', onclick: openFull }, 'Ouvrir le bac complet (rythme, passation, sauvegarde)'),
+    ticketUrl() ? null : ticketUrlSetting(),
+    ui.siteKept === false ? h('button', { class: 'p-btn p-soft', onclick: keepOnSite }, 'Garder le panneau en changeant de page') : null,
+    h('button', { class: 'p-nav', onclick: openFull },
+      h('b', null, 'Ouvrir le bac complet'),
+      h('span', null, 'Rythme, passation et sauvegarde, dans un onglet')),
+    bacSettings(page, onPage),
+  ];
+}
+
+/** Ce qu'on règle une fois : replié, pour ne pas gêner au quotidien. */
+function bacSettings(page, onPage) {
+  return h(
+    'details',
+    { class: 'p-settings', open: Boolean(ui.settingsOpen), ontoggle: (e) => { if (e.target === e.currentTarget) ui.settingsOpen = e.currentTarget.open; } },
+    h('summary', null, 'Réglages'),
+    page
+      ? h('div', { class: 'p-setting' },
+          h('b', null, 'Page de ton bac'),
+          h('p', { class: 'p-text' }, onPage ? 'C’est la page ouverte en ce moment.' : 'Une autre page est enregistrée.'),
+          onPage ? null : h('button', { class: 'p-btn p-soft', onclick: saveBacPage }, 'Utiliser la page ouverte à la place'))
+      : null,
+    ticketUrl() ? h('div', { class: 'p-setting' }, h('b', null, 'Ouverture des tickets en un clic'), ticketUrlSetting()) : null,
+    h('div', { class: 'p-setting' },
       ui.confirmDelete
         ? h('div', { class: 'p-confirm', role: 'group', 'aria-label': 'Confirmer la suppression' },
             h('p', null, 'Tout effacer ? Tickets, journal et temps. Ça ne se rattrape pas.'),
             h('div', { class: 'p-confirm-actions' },
               h('button', { class: 'p-btn p-danger', onclick: deleteBac }, 'Oui, supprimer'),
               h('button', { class: 'p-btn p-plain', onclick: () => { ui.confirmDelete = false; render(); } }, 'Annuler')))
-        : h('button', { class: 'p-link p-link-danger', onclick: () => { ui.confirmDelete = true; render(); } }, 'Supprimer mon bac'),
-    ),
-  ];
+        : h('button', { class: 'p-link p-link-danger', onclick: () => { ui.confirmDelete = true; render(); } }, 'Supprimer mon bac')),
+  );
 }
 
 // --- Ouvrir un ticket d'un clic, comme le raccourci « tt » de Chrome ---
@@ -992,8 +1010,8 @@ function ticketUrlSetting({ folded = false } = {}) {
   };
   return h(
     'details',
-    { class: 'p-ticket-url', open: !saved && !folded },
-    h('summary', null, saved ? 'Ouvrir les tickets : réglé' : 'Ouvrir les tickets d’un clic : à régler'),
+    { class: 'p-ticket-url', open: saved ? Boolean(ui.urlOpen) : !folded, ontoggle: (e) => { if (saved) ui.urlOpen = e.currentTarget.open; } },
+    h('summary', null, saved ? 'C’est réglé. Changer l’adresse' : 'Ouvrir les tickets d’un clic : à régler'),
     h('p', { class: 'p-text' }, 'Ouvre un ticket dans l’onglet, puis « Apprendre de cette page ». Ou colle l’adresse de ton raccourci « tt » (Paramètres de Chrome, Moteurs de recherche), avec %s.'),
     h('button', { class: 'p-btn p-soft', onclick: learnTicketUrl }, 'Apprendre de cette page'),
     h('form', { class: 'p-note-form', onsubmit: save }, input, h('button', { class: 'p-btn p-soft', type: 'submit' }, 'OK')),

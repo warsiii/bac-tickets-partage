@@ -442,7 +442,14 @@ body.compact { --brick: #b4432f; --urgent: var(--brick); --late: var(--brick); -
 .p-line-why { font-size: 12px; color: var(--muted); }
 
 /* Le bac */
-.p-settings { display: flex; flex-direction: column; gap: 8px; padding: 4px 2px; }
+.p-nav { all: unset; box-sizing: border-box; cursor: pointer; display: flex; flex-direction: column; gap: 2px; padding: 10px 12px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 14px; }
+.p-nav span { font-size: 12px; color: var(--muted); }
+.p-nav:hover { border-color: var(--ink); }
+.p-nav:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.p-settings { border: 1px solid var(--line); border-radius: 10px; background: var(--surface); font-size: 14px; }
+.p-settings > summary { cursor: pointer; padding: 10px 12px; font-weight: 650; }
+.p-settings > summary:focus-visible { outline: 2px solid var(--ink); outline-offset: -2px; border-radius: 10px; }
+.p-setting { display: flex; flex-direction: column; gap: 6px; margin: 0 12px; padding: 10px 0; border-top: 1px solid var(--line); font-size: 13px; }
 .p-empty { display: flex; flex-direction: column; gap: 10px; padding: 16px 6px; }
 .p-empty h1 { margin: 0; font-size: 20px; }
 .p-empty p { margin: 0; color: var(--muted); }

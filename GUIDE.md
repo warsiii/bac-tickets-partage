@@ -14,7 +14,7 @@ L'extension affiche le bac dans un **panneau flottant** de taille fixe (360 × 4
 - **Des tickets ont disparu de ton bac ?** Avant le passage, le panneau te demande pourquoi, un par un : « Clôturé », « Passation / escalade » ou « Encore à moi ». « Plus tard » passe directement au passage. Un ticket qui revient dans un scan se rouvre tout seul.
 - Le **passage du bac** commence : tous les tickets ouverts, du plus ancien au plus récent. Clique un ticket : il s'ouvre dans l'onglet. Rien n'a été fait dessus, même par le collègue : « Aucune action » (il part dans « À prendre en charge »). Tu fais quelque chose dessus en 2 minutes : « Action rapide » ouvre le débrief sous le ticket. Sinon : « Suivant ». Le ticket suivant s'ouvre tout seul. « Urgent » au besoin. À la fin, la file est triée.
 - Pour ouvrir les tickets d'un clic, une seule fois : ouvre un ticket dans l'onglet, puis « Apprendre de cette page » (ou colle l'adresse de ton raccourci « tt » avec %s à la place du numéro). L'adresse reste dans l'extension.
-- « Cette page est la page de mon bac » la retient ; « Aller à la page de mon bac » y retourne.
+- « Cette page est la page de mon bac » la retient ; « Aller à la page de mon bac » y retourne. Pour en changer plus tard, ou changer l'adresse des tickets : « Réglages », en bas de l'onglet Bac.
 - La récupération lit ce qui est affiché. Une catégorie repliée ou une page suivante n'est pas lue.
 
 **Le bac complet** (rythme, passation, sauvegarde, fichier) s'ouvre dans un onglet depuis le bas du panneau. Panneau et onglet montrent le même bac.
