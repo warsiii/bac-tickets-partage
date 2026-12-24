@@ -595,6 +595,19 @@ body.compact { --brick: #b4432f; --urgent: var(--brick); --late: var(--brick); -
 .overrun-other { display: flex; flex-wrap: wrap; gap: 5px; }
 .overrun-other .p-key { padding: 7px 10px; }
 .hero.focus .overrun { max-width: 460px; margin-top: 16px; }
+
+/* La fin de journée oubliée : une question, une heure */
+.day-end { box-sizing: border-box; width: 100%; max-width: 420px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--signal); border-radius: 10px; }
+#app > .main .day-end { margin-top: 12vh; }
+.day-end h1 { margin: 0; font-size: 20px; line-height: 1.25; }
+.day-end p { margin: 0; }
+.day-end-time { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 4px 0; }
+.day-end-time strong { min-width: 110px; text-align: center; font-size: 34px; font-variant-numeric: tabular-nums; }
+.day-end-time .wp-round { all: unset; box-sizing: border-box; cursor: pointer; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%; text-align: center; font-size: 22px; line-height: 1; }
+.day-end-time .wp-round:hover { border-color: var(--ink); }
+.day-end-time .wp-round:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.day-end-time .wp-round:disabled { opacity: 0.35; cursor: default; }
+.day-end .p-link { align-self: center; }
 </style>
     
   </head>
@@ -687,7 +700,7 @@ function formatDuration(total) {
 return { addDays, isoWeekday, localTime, localDate, logicalDate, zonedToIso, formatDayShort, formatHour, formatDuration };
 })();
 
-const { WAITING_LABELS, NOTES_MAX, parseAgo, hasMovement, parseTicketList, mergeTicketPaste, missingFromPaste, ticketType, addBusinessDays, TOUCH_LABELS, nextTouch, TAKE_CHARGE_DAYS, TAKE_CHARGE_ALERT_DAYS, businessDaysUntil, numberDate, takeChargeDue, takeCharge, AGE_DAYS_PER_IDLE_DAY, NEVER_TOUCHED_FACTOR, STALE_IDLE_DAYS, STALE_AGE_DAYS, staleness, QUEUE_TITLES, QUEUE_HINTS, QUEUE_ORDER, workQueue, dueNextWorkday, lateBy, debriefWrites, SET_ASIDE, setAsideLog, dailyPace, averagePace, handover, ACTIVITY_LABELS, OTHER_LABELS, openDay, currentActivity, switchActivity, endDay, sessionMinutes, openSession, overrun, nextAsk, fixOverrun, dayTotals, idleSince, clock } = (() => {
+const { WAITING_LABELS, NOTES_MAX, parseAgo, hasMovement, parseTicketList, mergeTicketPaste, missingFromPaste, ticketType, addBusinessDays, TOUCH_LABELS, nextTouch, TAKE_CHARGE_DAYS, TAKE_CHARGE_ALERT_DAYS, businessDaysUntil, numberDate, takeChargeDue, takeCharge, AGE_DAYS_PER_IDLE_DAY, NEVER_TOUCHED_FACTOR, STALE_IDLE_DAYS, STALE_AGE_DAYS, staleness, QUEUE_TITLES, QUEUE_HINTS, QUEUE_ORDER, workQueue, dueNextWorkday, lateBy, debriefWrites, SET_ASIDE, setAsideLog, dailyPace, averagePace, handover, ACTIVITY_LABELS, OTHER_LABELS, openDay, currentActivity, switchActivity, endDay, sessionMinutes, openSession, overrun, nextAsk, fixOverrun, forgottenDay, shiftEnd, finishForgotten, dayTotals, idleSince, clock } = (() => {
 // Le cœur du bac : lecture des listes collées, ordre de la file, débriefs, rythme, passation, barre d'activité.
 // Aucune dépendance au navigateur ni au serveur : testé avec `node --test`.
 
@@ -1301,6 +1314,66 @@ function fixOverrun(activities, logs, next, now, newId) {
   return writes;
 }
 
+/** Une journée ouverte depuis plus longtemps que ça, et commencée un autre jour : la fin a été oubliée. */
+const LONG_DAY_MIN = 12 * 60;
+const QUARTER = 15 * 60_000;
+
+/**
+ * La journée d'un autre jour tourne encore. min : la dernière trace de ce jour-là, on n'a pas pu finir avant.
+ * max : la fin de ce jour-là. guess : l'heure de fin de la dernière journée terminée, sinon 17 h.
+ */
+function forgottenDay(activities, logs, now, timeZone, cutoff) {
+  const day = openDay(activities);
+  if (!day) return null;
+  const dayOf = (iso) => logicalDate(new Date(iso), timeZone, cutoff);
+  const date = dayOf(day.started_at);
+  const today = logicalDate(now, timeZone, cutoff);
+  if (date >= today || day.still_on === today || minutesBetween(day.started_at, now.toISOString()) < LONG_DAY_MIN) return null;
+  const traces = [
+    ...activities.filter((a) => a.kind !== 'journee').flatMap((a) => [a.started_at, a.ended_at]),
+    ...logs.map((l) => l.at),
+  ].filter((iso) => iso && iso > day.started_at && dayOf(iso) === date);
+  const min = traces.reduce((m, iso) => (iso > m ? iso : m), day.started_at);
+  const next = zonedToIso(addDays(date, 1), cutoff, timeZone);
+  const max = next < now.toISOString() ? next : now.toISOString();
+  const last = latest(activities.filter((a) => a.kind === 'journee' && a.ended_at && dayOf(a.ended_at) === dayOf(a.started_at)));
+  const time = last ? localTime(last.ended_at, timeZone) : '17:00';
+  const guess = zonedToIso(time < cutoff ? addDays(date, 1) : date, time, timeZone);
+  return { day, date, min, max, guess: guess < min ? min : guess > max ? max : guess };
+}
+
+/** Un quart d'heure plus tôt (-1) ou plus tard (1), à l'heure ronde, sans sortir de la journée oubliée. */
+function shiftEnd(iso, dir, { min, max }) {
+  const q = Date.parse(iso) / QUARTER;
+  const to = new Date((dir > 0 ? Math.floor(q) + 1 : Math.ceil(q) - 1) * QUARTER).toISOString();
+  return to < min ? min : to > max ? max : to;
+}
+
+/**
+ * Terminer la journée oubliée à l'heure dite : ce qui tournait s'arrête là, un ticket pas plus loin que sa durée
+ * prévue. Ce qui a déjà été lancé aujourd'hui ouvre la journée d'aujourd'hui.
+ */
+function finishForgotten(activities, logs, at, now, timeZone, cutoff, newId) {
+  const forgot = forgottenDay(activities, logs, now, timeZone, cutoff);
+  if (!forgot) return [];
+  const { day } = forgot;
+  const end = at < forgot.min ? forgot.min : at > forgot.max ? forgot.max : at;
+  const over = overrun(activities, logs, now);
+  const today = logicalDate(now, timeZone, cutoff);
+  const since = activities
+    .filter((a) => a.kind !== 'journee' && logicalDate(new Date(a.started_at), timeZone, cutoff) === today)
+    .reduce((first, a) => (!first || a.started_at < first ? a.started_at : first), null);
+  const writes = [{ ...day, ended_at: end }];
+  for (const a of activities) {
+    if (a.kind === 'journee' || a.started_at < day.started_at || (since && a.started_at >= since)) continue;
+    if (a.ended_at && a.ended_at <= end) continue;
+    const stop = !a.ended_at && over && over.since < end ? over.since : end;
+    writes.push({ ...a, ended_at: stop > a.started_at ? stop : a.started_at });
+  }
+  if (since) writes.push(blank(newId(), 'journee', since));
+  return writes;
+}
+
 /** Le temps de la journée par état, et le temps mort : ce qu'aucun état ne couvre. */
 function dayTotals(activities, day, now) {
   const end = day.ended_at ?? now.toISOString();
@@ -1333,7 +1406,7 @@ function clock(totalSeconds) {
   return h > 0 ? `${h}:${String(m).padStart(2, '0')}:${sec}` : `${m}:${sec}`;
 }
 
-return { WAITING_LABELS, NOTES_MAX, parseAgo, hasMovement, parseTicketList, mergeTicketPaste, missingFromPaste, ticketType, addBusinessDays, TOUCH_LABELS, nextTouch, TAKE_CHARGE_DAYS, TAKE_CHARGE_ALERT_DAYS, businessDaysUntil, numberDate, takeChargeDue, takeCharge, AGE_DAYS_PER_IDLE_DAY, NEVER_TOUCHED_FACTOR, STALE_IDLE_DAYS, STALE_AGE_DAYS, staleness, QUEUE_TITLES, QUEUE_HINTS, QUEUE_ORDER, workQueue, dueNextWorkday, lateBy, debriefWrites, SET_ASIDE, setAsideLog, dailyPace, averagePace, handover, ACTIVITY_LABELS, OTHER_LABELS, openDay, currentActivity, switchActivity, endDay, sessionMinutes, openSession, overrun, nextAsk, fixOverrun, dayTotals, idleSince, clock };
+return { WAITING_LABELS, NOTES_MAX, parseAgo, hasMovement, parseTicketList, mergeTicketPaste, missingFromPaste, ticketType, addBusinessDays, TOUCH_LABELS, nextTouch, TAKE_CHARGE_DAYS, TAKE_CHARGE_ALERT_DAYS, businessDaysUntil, numberDate, takeChargeDue, takeCharge, AGE_DAYS_PER_IDLE_DAY, NEVER_TOUCHED_FACTOR, STALE_IDLE_DAYS, STALE_AGE_DAYS, staleness, QUEUE_TITLES, QUEUE_HINTS, QUEUE_ORDER, workQueue, dueNextWorkday, lateBy, debriefWrites, SET_ASIDE, setAsideLog, dailyPace, averagePace, handover, ACTIVITY_LABELS, OTHER_LABELS, openDay, currentActivity, switchActivity, endDay, sessionMinutes, openSession, overrun, nextAsk, fixOverrun, forgottenDay, shiftEnd, finishForgotten, dayTotals, idleSince, clock };
 })();
 
 {
@@ -1762,6 +1835,44 @@ function finishDay() {
   );
 }
 
+// --- La fin de journée oubliée ---
+
+const forgotten = (now) => (currentBac() ? forgottenDay(data.activities, data.logs, now, tz(), cutoff()) : null);
+
+/** Une seule question, avant tout le reste : sans réponse, le temps d'aujourd'hui irait dans la journée d'avant. */
+function forgottenView(forgot) {
+  const { day, date, min, max, guess } = forgot;
+  const kept = ui.dayEnd?.id === day.id ? ui.dayEnd.at : guess;
+  const at = kept < min ? min : kept > max ? max : kept;
+  const hour = (iso) => formatHour(localTime(iso, tz()));
+  const step = (dir, label, name) =>
+    h('button', { type: 'button', class: 'wp-round', 'aria-label': name, disabled: shiftEnd(at, dir, forgot) === at, onclick: () => {
+      ui.dayEnd = { id: day.id, at: shiftEnd(at, dir, forgot) };
+      render();
+      document.querySelector(`.day-end [aria-label="${name}"]:not(:disabled)`)?.focus();
+    } }, label);
+  return h(
+    'section',
+    { class: 'day-end' },
+    h('p', { class: 'p-kicker' }, `Journée du ${formatDayShort(date)}`),
+    h('h1', null, 'Tu as oublié de la terminer. Tu as fini à quelle heure ?'),
+    h('div', { class: 'day-end-time' }, step(-1, '−', 'Un quart d’heure plus tôt'), h('strong', { 'aria-live': 'polite' }, hour(at)), step(1, '+', 'Un quart d’heure plus tard')),
+    h('p', { class: 'muted small' }, `Dernière chose notée ce jour-là : ${hour(min)}.`),
+    h('button', { class: 'p-btn p-primary', onclick: () => closeForgotten(at) }, `J’ai fini à ${hour(at)}`),
+    h('button', { class: 'p-link', onclick: () => commit({ activities: [{ id: day.id, still_on: today() }] }) }, 'Non, je n’ai pas arrêté de travailler'),
+  );
+}
+
+function closeForgotten(at) {
+  const before = data.activities.map((a) => ({ ...a }));
+  const writes = finishForgotten(data.activities, data.logs, at, new Date(), tz(), cutoff(), uid);
+  ui.dayEnd = null;
+  // Une journée d'aujourd'hui vient de s'ouvrir : on ne rouvre pas celle d'avant par-dessus.
+  const reopened = writes.some((w) => !before.find((a) => a.id === w.id));
+  ui.undoDay = reopened ? null : writes.map((w) => before.find((a) => a.id === w.id));
+  commit({ activities: writes }, { message: `Journée terminée à ${formatHour(localTime(at, tz()))}` });
+}
+
 /** Rouvre la journée qu'on vient de terminer par erreur. */
 function undoFinishDay() {
   const rows = ui.undoDay;
@@ -1969,6 +2080,8 @@ function panelView(now) {
       dock(now),
     ];
   }
+  const forgot = forgotten(now);
+  if (forgot) return [h('div', { class: 'p-scroll' }, forgottenView(forgot))];
   const mini = miniView(now);
   if (mini) return [mini];
   const groups = workQueue(bacTickets(), now, today(now), tz(), cutoff());
@@ -2731,6 +2844,11 @@ function render() {
     sendSize();
     if (ui.drawer) renderDrawer();
     return tick();
+  }
+  const forgot = forgotten(now);
+  if (forgot) {
+    app.replaceChildren(h('main', { id: 'main', class: 'main' }, forgottenView(forgot)));
+    return;
   }
   app.replaceChildren(band(now), h('div', { class: 'layout' }, h('main', { id: 'main', class: 'main' }, mainColumn(now)), h('aside', { class: 'side' }, sideColumn(now))));
   if (ui.drawer) renderDrawer();

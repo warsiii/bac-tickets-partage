@@ -17,7 +17,9 @@ import {
   debriefWrites,
   dueNextWorkday,
   endDay,
+  finishForgotten,
   fixOverrun,
+  forgottenDay,
   handover,
   hasMovement,
   idleSince,
@@ -31,6 +33,7 @@ import {
   parseTicketList,
   sessionMinutes,
   setAsideLog,
+  shiftEnd,
   staleness,
   switchActivity,
   takeCharge,
@@ -462,6 +465,44 @@ function finishDay() {
   );
 }
 
+// --- La fin de journée oubliée ---
+
+const forgotten = (now) => (currentBac() ? forgottenDay(data.activities, data.logs, now, tz(), cutoff()) : null);
+
+/** Une seule question, avant tout le reste : sans réponse, le temps d'aujourd'hui irait dans la journée d'avant. */
+function forgottenView(forgot) {
+  const { day, date, min, max, guess } = forgot;
+  const kept = ui.dayEnd?.id === day.id ? ui.dayEnd.at : guess;
+  const at = kept < min ? min : kept > max ? max : kept;
+  const hour = (iso) => formatHour(localTime(iso, tz()));
+  const step = (dir, label, name) =>
+    h('button', { type: 'button', class: 'wp-round', 'aria-label': name, disabled: shiftEnd(at, dir, forgot) === at, onclick: () => {
+      ui.dayEnd = { id: day.id, at: shiftEnd(at, dir, forgot) };
+      render();
+      document.querySelector(`.day-end [aria-label="${name}"]:not(:disabled)`)?.focus();
+    } }, label);
+  return h(
+    'section',
+    { class: 'day-end' },
+    h('p', { class: 'p-kicker' }, `Journée du ${formatDayShort(date)}`),
+    h('h1', null, 'Tu as oublié de la terminer. Tu as fini à quelle heure ?'),
+    h('div', { class: 'day-end-time' }, step(-1, '−', 'Un quart d’heure plus tôt'), h('strong', { 'aria-live': 'polite' }, hour(at)), step(1, '+', 'Un quart d’heure plus tard')),
+    h('p', { class: 'muted small' }, `Dernière chose notée ce jour-là : ${hour(min)}.`),
+    h('button', { class: 'p-btn p-primary', onclick: () => closeForgotten(at) }, `J’ai fini à ${hour(at)}`),
+    h('button', { class: 'p-link', onclick: () => commit({ activities: [{ id: day.id, still_on: today() }] }) }, 'Non, je n’ai pas arrêté de travailler'),
+  );
+}
+
+function closeForgotten(at) {
+  const before = data.activities.map((a) => ({ ...a }));
+  const writes = finishForgotten(data.activities, data.logs, at, new Date(), tz(), cutoff(), uid);
+  ui.dayEnd = null;
+  // Une journée d'aujourd'hui vient de s'ouvrir : on ne rouvre pas celle d'avant par-dessus.
+  const reopened = writes.some((w) => !before.find((a) => a.id === w.id));
+  ui.undoDay = reopened ? null : writes.map((w) => before.find((a) => a.id === w.id));
+  commit({ activities: writes }, { message: `Journée terminée à ${formatHour(localTime(at, tz()))}` });
+}
+
 /** Rouvre la journée qu'on vient de terminer par erreur. */
 function undoFinishDay() {
   const rows = ui.undoDay;
@@ -669,6 +710,8 @@ function panelView(now) {
       dock(now),
     ];
   }
+  const forgot = forgotten(now);
+  if (forgot) return [h('div', { class: 'p-scroll' }, forgottenView(forgot))];
   const mini = miniView(now);
   if (mini) return [mini];
   const groups = workQueue(bacTickets(), now, today(now), tz(), cutoff());
@@ -1431,6 +1474,11 @@ function render() {
     sendSize();
     if (ui.drawer) renderDrawer();
     return tick();
+  }
+  const forgot = forgotten(now);
+  if (forgot) {
+    app.replaceChildren(h('main', { id: 'main', class: 'main' }, forgottenView(forgot)));
+    return;
   }
   app.replaceChildren(band(now), h('div', { class: 'layout' }, h('main', { id: 'main', class: 'main' }, mainColumn(now)), h('aside', { class: 'side' }, sideColumn(now))));
   if (ui.drawer) renderDrawer();

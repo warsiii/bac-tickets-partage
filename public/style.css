@@ -585,3 +585,16 @@ body.compact { --brick: #b4432f; --urgent: var(--brick); --late: var(--brick); -
 .overrun-other { display: flex; flex-wrap: wrap; gap: 5px; }
 .overrun-other .p-key { padding: 7px 10px; }
 .hero.focus .overrun { max-width: 460px; margin-top: 16px; }
+
+/* La fin de journée oubliée : une question, une heure */
+.day-end { box-sizing: border-box; width: 100%; max-width: 420px; margin: 0 auto; padding: 16px; display: flex; flex-direction: column; gap: 12px; background: var(--surface); border: 1px solid var(--line); border-left: 4px solid var(--signal); border-radius: 10px; }
+#app > .main .day-end { margin-top: 12vh; }
+.day-end h1 { margin: 0; font-size: 20px; line-height: 1.25; }
+.day-end p { margin: 0; }
+.day-end-time { display: flex; align-items: center; justify-content: center; gap: 16px; padding: 4px 0; }
+.day-end-time strong { min-width: 110px; text-align: center; font-size: 34px; font-variant-numeric: tabular-nums; }
+.day-end-time .wp-round { all: unset; box-sizing: border-box; cursor: pointer; width: 44px; height: 44px; border: 1px solid var(--line); border-radius: 50%; text-align: center; font-size: 22px; line-height: 1; }
+.day-end-time .wp-round:hover { border-color: var(--ink); }
+.day-end-time .wp-round:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
+.day-end-time .wp-round:disabled { opacity: 0.35; cursor: default; }
+.day-end .p-link { align-self: center; }

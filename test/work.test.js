@@ -6,7 +6,9 @@ import {
   dailyPace,
   dayTotals,
   debriefWrites,
+  finishForgotten,
   fixOverrun,
+  forgottenDay,
   handover,
   mergeTicketPaste,
   missingFromPaste,
@@ -15,6 +17,7 @@ import {
   overrun,
   parseTicketList,
   setAsideLog,
+  shiftEnd,
   staleness,
   numberDate,
   takeCharge,
@@ -224,4 +227,48 @@ test('« encore dessus » repose la question après une nouvelle durée prévue'
 test('un ancien déjeuner compte comme une pause', () => {
   const day = row('journee', 100, null);
   assert.equal(dayTotals([day, row('dejeuner', 60, 20), row('pause', 10, 5)], day, NOW).pause, 45);
+});
+
+// NOW : vendredi 11, 11 h à Paris. La veille, 8 h à Paris = 27 h plus tôt.
+const H = 60;
+const CUT = '05:00';
+
+test('fin de journée oubliée : le chrono s’arrête à l’heure dite, la veille', () => {
+  const rows = [row('journee', 27 * H, null), row('appel', 20 * H, 19 * H), row('bac', 19 * H, null)];
+  const forgot = forgottenDay(rows, [], NOW, TZ, CUT);
+  assert.equal(forgot.date, '2026-12-10');
+  assert.equal(forgot.min, ago(19 * H * 60_000)); // 16 h
+  assert.equal(forgot.guess, ago(18 * H * 60_000)); // 17 h
+  const after = apply(rows, finishForgotten(rows, [], ago(17.5 * H * 60_000), NOW, TZ, CUT, newId));
+  assert.equal(after.some((a) => !a.ended_at), false);
+  const totals = dayTotals(after, after.find((a) => a.kind === 'journee'), NOW);
+  assert.deepEqual([totals.total, totals.bac, totals.appel], [9.5 * H, 1.5 * H, H]);
+  assert.equal(forgottenDay(after, [], NOW, TZ, CUT), null);
+});
+
+test('fin de journée oubliée : l’heure proposée est celle de la dernière journée, au quart d’heure', () => {
+  const before = row('journee', 51 * H, 42.5 * H); // finie à 16 h 30
+  const forgot = forgottenDay([before, row('journee', 27 * H, null)], [], NOW, TZ, CUT);
+  assert.equal(forgot.guess, ago(18.5 * H * 60_000));
+  assert.equal(shiftEnd(forgot.guess, 1, forgot), ago(18.25 * H * 60_000));
+  assert.equal(shiftEnd(forgot.min, -1, forgot), forgot.min);
+  assert.equal(shiftEnd(ago((18 * H + 10) * 60_000), -1, forgot), ago((18 * H + 15) * 60_000));
+});
+
+test('fin de journée oubliée : le ticket garde sa durée prévue, et ce qui est lancé ce matin ouvre aujourd’hui', () => {
+  const day = row('journee', 27 * H, null);
+  const alone = [day, row('ticket', 19 * H, null, SEANCE)];
+  const cut = apply(alone, finishForgotten(alone, [], ago(18 * H * 60_000), NOW, TZ, CUT, newId));
+  assert.equal(cut.find((a) => a.kind === 'ticket').ended_at, ago((19 * H - 15) * 60_000));
+  const rows = [day, row('bac', 19 * H, 2 * H), row('appel', 2 * H, null)];
+  const after = apply(rows, finishForgotten(rows, [], ago(18 * H * 60_000), NOW, TZ, CUT, newId));
+  const open = after.filter((a) => !a.ended_at);
+  assert.deepEqual(open.map((a) => [a.kind, a.started_at]).sort(), [['appel', ago(2 * H * 60_000)], ['journee', ago(2 * H * 60_000)]]);
+  assert.equal(after.find((a) => a.kind === 'bac').ended_at, ago(18 * H * 60_000));
+});
+
+test('pas de question le même jour, en pleine nuit de travail, ni après « je n’ai pas arrêté »', () => {
+  assert.equal(forgottenDay([row('journee', 5 * H, null)], [], NOW, TZ, CUT), null);
+  assert.equal(forgottenDay([row('journee', 11 * H, null)], [], NOW, TZ, CUT), null);
+  assert.equal(forgottenDay([row('journee', 27 * H, null, { still_on: '2026-12-11' })], [], NOW, TZ, CUT), null);
 });

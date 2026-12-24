@@ -612,6 +612,66 @@ export function fixOverrun(activities, logs, next, now, newId) {
   return writes;
 }
 
+/** Une journée ouverte depuis plus longtemps que ça, et commencée un autre jour : la fin a été oubliée. */
+const LONG_DAY_MIN = 12 * 60;
+const QUARTER = 15 * 60_000;
+
+/**
+ * La journée d'un autre jour tourne encore. min : la dernière trace de ce jour-là, on n'a pas pu finir avant.
+ * max : la fin de ce jour-là. guess : l'heure de fin de la dernière journée terminée, sinon 17 h.
+ */
+export function forgottenDay(activities, logs, now, timeZone, cutoff) {
+  const day = openDay(activities);
+  if (!day) return null;
+  const dayOf = (iso) => logicalDate(new Date(iso), timeZone, cutoff);
+  const date = dayOf(day.started_at);
+  const today = logicalDate(now, timeZone, cutoff);
+  if (date >= today || day.still_on === today || minutesBetween(day.started_at, now.toISOString()) < LONG_DAY_MIN) return null;
+  const traces = [
+    ...activities.filter((a) => a.kind !== 'journee').flatMap((a) => [a.started_at, a.ended_at]),
+    ...logs.map((l) => l.at),
+  ].filter((iso) => iso && iso > day.started_at && dayOf(iso) === date);
+  const min = traces.reduce((m, iso) => (iso > m ? iso : m), day.started_at);
+  const next = zonedToIso(addDays(date, 1), cutoff, timeZone);
+  const max = next < now.toISOString() ? next : now.toISOString();
+  const last = latest(activities.filter((a) => a.kind === 'journee' && a.ended_at && dayOf(a.ended_at) === dayOf(a.started_at)));
+  const time = last ? localTime(last.ended_at, timeZone) : '17:00';
+  const guess = zonedToIso(time < cutoff ? addDays(date, 1) : date, time, timeZone);
+  return { day, date, min, max, guess: guess < min ? min : guess > max ? max : guess };
+}
+
+/** Un quart d'heure plus tôt (-1) ou plus tard (1), à l'heure ronde, sans sortir de la journée oubliée. */
+export function shiftEnd(iso, dir, { min, max }) {
+  const q = Date.parse(iso) / QUARTER;
+  const to = new Date((dir > 0 ? Math.floor(q) + 1 : Math.ceil(q) - 1) * QUARTER).toISOString();
+  return to < min ? min : to > max ? max : to;
+}
+
+/**
+ * Terminer la journée oubliée à l'heure dite : ce qui tournait s'arrête là, un ticket pas plus loin que sa durée
+ * prévue. Ce qui a déjà été lancé aujourd'hui ouvre la journée d'aujourd'hui.
+ */
+export function finishForgotten(activities, logs, at, now, timeZone, cutoff, newId) {
+  const forgot = forgottenDay(activities, logs, now, timeZone, cutoff);
+  if (!forgot) return [];
+  const { day } = forgot;
+  const end = at < forgot.min ? forgot.min : at > forgot.max ? forgot.max : at;
+  const over = overrun(activities, logs, now);
+  const today = logicalDate(now, timeZone, cutoff);
+  const since = activities
+    .filter((a) => a.kind !== 'journee' && logicalDate(new Date(a.started_at), timeZone, cutoff) === today)
+    .reduce((first, a) => (!first || a.started_at < first ? a.started_at : first), null);
+  const writes = [{ ...day, ended_at: end }];
+  for (const a of activities) {
+    if (a.kind === 'journee' || a.started_at < day.started_at || (since && a.started_at >= since)) continue;
+    if (a.ended_at && a.ended_at <= end) continue;
+    const stop = !a.ended_at && over && over.since < end ? over.since : end;
+    writes.push({ ...a, ended_at: stop > a.started_at ? stop : a.started_at });
+  }
+  if (since) writes.push(blank(newId(), 'journee', since));
+  return writes;
+}
+
 /** Le temps de la journée par état, et le temps mort : ce qu'aucun état ne couvre. */
 export function dayTotals(activities, day, now) {
   const end = day.ended_at ?? now.toISOString();
